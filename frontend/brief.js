@@ -10,26 +10,27 @@ const STALE_MINUTES = 90;
 const lowerFirst = (text) => text[0].toLowerCase() + text.slice(1);
 const activeRunway = (briefing) => briefing.runway_analysis.runways.find((runway) => runway.best);
 
-function stationAlerts(briefing, aircraft, now) {
+/** `code` identifies each alert for the go/no-go check in check.js. */
+export function stationAlerts(briefing, aircraft, now) {
   const { metar, taf, atmosphere, airport, source } = briefing;
   const alerts = [];
-  const warn = (text) => alerts.push({ level: "warning", text });
-  const caution = (text) => alerts.push({ level: "caution", text });
+  const warn = (code, text, extra) => alerts.push({ level: "warning", code, text, ...extra });
+  const caution = (code, text) => alerts.push({ level: "caution", code, text });
 
-  if (!metar) warn("No current METAR; conditions are unknown.");
-  if (!taf) caution("No current TAF.");
+  if (!metar) warn("no-metar", "No current METAR; conditions are unknown.");
+  if (!taf) caution("no-taf", "No current TAF.");
   if (metar) {
     const age = metar.observed_at ? Math.round((now - new Date(metar.observed_at)) / 60000) : null;
-    if (source === "live" && age > STALE_MINUTES) caution(`METAR is ${age} minutes old.`);
+    if (source === "live" && age > STALE_MINUTES) caution("stale", `METAR is ${age} minutes old.`);
 
     const runway = activeRunway(briefing);
     if (metar.ils_status && metar.ils_status !== "CAT I") {
       const beyond = runway?.below_ils_capability;
       const text = `Low visibility: ${metar.ils_status}${beyond ? `, beyond runway ${runway.runway}'s listed ILS (${runway.ils ?? "none"})` : ""}.`;
-      if (metar.ils_status === "LVP Alert" && !beyond) caution(text);
-      else warn(text);
+      if (metar.ils_status === "LVP Alert" && !beyond) caution("low-visibility", text);
+      else warn("low-visibility", text);
     } else if (["IFR", "LIFR"].includes(metar.flight_category)) {
-      caution(`${metar.flight_category} conditions: ${[
+      caution("instrument", `${metar.flight_category} conditions: ${[
         metar.visibility && `visibility ${visibilityText(metar.visibility)}`,
         metar.ceiling_ft_agl != null && `ceiling ${feet(metar.ceiling_ft_agl)}`,
       ].filter(Boolean).join(", ")}.`);
@@ -37,24 +38,24 @@ function stationAlerts(briefing, aircraft, now) {
 
     const crosswind = runway?.max_crosswind_kt;
     const limit = aircraft.crosswind_limit_kt;
-    if (crosswind > limit) warn(`Crosswind ${crosswind} kt on runway ${runway.runway} exceeds the ${limit} kt limit.`);
-    else if (crosswind > limit * 0.75) caution(`Crosswind ${crosswind} kt on runway ${runway.runway} is close to the ${limit} kt limit.`);
+    if (crosswind > limit) warn("crosswind", `Crosswind ${crosswind} kt on runway ${runway.runway} exceeds the ${limit} kt limit.`);
+    else if (crosswind > limit * 0.75) caution("crosswind-near", `Crosswind ${crosswind} kt on runway ${runway.runway} is close to the ${limit} kt limit.`);
     for (const weather of metar.weather) {
-      if (weather.descriptor === "TS" && !weather.recent) warn(`${weather.description}.`);
+      if (weather.descriptor === "TS" && !weather.recent) warn("storm", `${weather.description}.`, { weather: weather.description });
     }
-    if (metar.clouds.some((layer) => layer.convective)) caution("Convective cloud reported.");
+    if (metar.clouds.some((layer) => layer.convective)) caution("convective", "Convective cloud reported.");
   }
   if (atmosphere) {
     const { fog, icing, carburettor_icing: induction } = atmosphere;
-    if (fog.level === "HIGH") caution(`Radiation fog risk: ${lowerFirst(fog.detail)}.`);
-    if (["HIGH", "SEVERE"].includes(icing.level)) warn(`Airframe icing ${icing.level.toLowerCase()}: ${lowerFirst(icing.detail)}.`);
-    else if (icing.level === "MODERATE") caution(`Airframe icing moderate: ${lowerFirst(icing.detail)}.`);
-    if (aircraft.piston && induction?.level === "HIGH") caution(`Induction icing risk: relative humidity ${induction.relative_humidity_pct}%.`);
+    if (fog.level === "HIGH") caution("fog", `Radiation fog risk: ${lowerFirst(fog.detail)}.`);
+    if (["HIGH", "SEVERE"].includes(icing.level)) warn("icing", `Airframe icing ${icing.level.toLowerCase()}: ${lowerFirst(icing.detail)}.`);
+    else if (icing.level === "MODERATE") caution("icing-moderate", `Airframe icing moderate: ${lowerFirst(icing.detail)}.`);
+    if (aircraft.piston && induction?.level === "HIGH") caution("induction-icing", `Induction icing risk: relative humidity ${induction.relative_humidity_pct}%.`);
     const excess = atmosphere.density_altitude_ft - airport.elevation_ft;
-    if (excess >= 2000) caution(`Density altitude ${feet(atmosphere.density_altitude_ft)}, ${feet(excess)} above the field.`);
+    if (excess >= 2000) caution("density", `Density altitude ${feet(atmosphere.density_altitude_ft)}, ${feet(excess)} above the field.`);
   }
   for (const { level, from, to } of buildTafTimeline(taf, now.getTime())?.periods ?? []) {
-    if (level === "cat1") warn(`Forecast below CAT I minima, ${dayTime(from)} to ${dayTime(to)} UTC.`);
+    if (level === "cat1") warn("forecast", `Forecast below CAT I minima, ${dayTime(from)} to ${dayTime(to)} UTC.`, { from, to });
   }
   return alerts;
 }

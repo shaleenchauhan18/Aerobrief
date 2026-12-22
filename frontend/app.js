@@ -1,10 +1,25 @@
 import { dispatchAlerts, renderBrief } from "./brief.js";
 import { buildTafTimeline, drawTafCharts, FUEL_LABELS, visibilityBlocks } from "./charts.js";
+import { flightCheck } from "./check.js";
 import { initE6B } from "./e6b.js";
 import {
   dayTime, durationText, el, fact, feet, number, periodText, rvrText, skyText, visibilityText, windText,
 } from "./format.js";
 import { degrees, shape, WindRose } from "./windrose.js";
+
+// NASA's mosaic has even colour across the country; Sentinel-2 is sharp enough to show runways.
+// Only the 2016 Sentinel-2 mosaic is CC BY 4.0. Later years are for non-commercial use.
+const SATELLITE = [
+  {
+    url: "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg",
+    maxZoom: 7, attribution: '<a href="https://earthdata.nasa.gov/gibs">NASA GIBS</a>',
+  },
+  {
+    url: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg",
+    minZoom: 8, maxZoom: 14,
+    attribution: '<a href="https://cloudless.eox.at">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 &amp; 2017)',
+  },
+];
 
 const REFRESH_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 30 * 1000;
@@ -15,6 +30,13 @@ const CATEGORY_MEANING = {
   IFR: "IFR means low visibility or cloud, so pilots fly on instruments.",
   LIFR: "LIFR means very low visibility or cloud. Landing may not be possible.",
 };
+const VERDICTS = {
+  go: ["Go", "good", "Nothing in the current weather or limits stands in the way."],
+  caution: ["Go with caution", "warn", "The flight is possible, but look at the amber points first."],
+  stop: ["No-go", "bad", "At least one limit is broken. See the red points."],
+  unknown: ["Can’t tell", "unknown", "A report needed for this decision is missing."],
+};
+const CHECK_ICONS = { go: "M4 10.5l4 4L16 6", caution: "M10 4v8M10 15.5v.5", stop: "M5 5l10 10M15 5 5 15", unknown: "M4 10h12" };
 const ILS_TONE = { "CAT I": "good", "LVP Alert": "warn", "CAT II": "bad", "CAT III": "severe" };
 const FILL = { good: "#d3ff3c", info: "#3df2ee", bad: "#ff7567", severe: "#ff93ee" };
 const RISK_TONE = { LOW: "good", MODERATE: "warn", HIGH: "bad", SEVERE: "severe", ACTIVE: "severe", UNKNOWN: "unknown" };
@@ -24,7 +46,7 @@ const FUEL_TONE = { trip: "good", contingency: "unknown", alternate: "info", fin
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  airports: [], aircraft: [], briefing: null, runway: null, plan: null, timeline: null, stations: {}, request: null, alternatesRequest: 0,
+  airports: [], aircraft: [], briefing: null, runway: null, plan: null, timeline: null, stations: {}, request: null, alternatesRequest: 0, checkRequest: 0,
 };
 const rose = new WindRose($("windrose"));
 let network = null;
@@ -374,10 +396,13 @@ function renderOutlook(timeline) {
   }));
 }
 
-/** Coastline and a 5 degree grid, drawn locally so the map needs no tile service. */
+/** Satellite imagery over a locally drawn coastline, which shows through wherever a tile is missing. */
 async function drawBaseMap(map) {
   map.attributionControl.addAttribution("Coastline: Natural Earth");
-  map.createPane("base").style.zIndex = 200;
+  map.createPane("base").style.zIndex = 150;
+  for (const { url, ...options } of SATELLITE) {
+    L.tileLayer(url, { ...options, bounds: map.options.maxBounds, className: "map-satellite" }).addTo(map);
+  }
   const style = { pane: "base", interactive: false };
   for (let lat = 0; lat <= 40; lat += 5) L.polyline([[lat, 48], [lat, 112]], { ...style, className: "map-grid" }).addTo(map);
   for (let lon = 50; lon <= 110; lon += 5) L.polyline([[-6, lon], [44, lon]], { ...style, className: "map-grid" }).addTo(map);
@@ -395,7 +420,7 @@ function buildMap() {
     return;
   }
   const map = L.map("map", {
-    scrollWheelZoom: false, minZoom: 4, maxZoom: 8, zoomSnap: 0.25,
+    scrollWheelZoom: false, minZoom: 4, maxZoom: 14, zoomSnap: 0.25,
     maxBounds: [[-5, 49], [43, 111]], maxBoundsViscosity: 1,
   });
   map.setView([21, 79], 5);
@@ -448,7 +473,7 @@ function updateMarkers() {
     const station = state.stations[airport.icao];
     const selected = airport.icao === $("airport-select").value;
     const marker = network.markers[airport.icao];
-    marker.setStyle({ radius: selected ? 9 : 6, color: selected ? color("ink") : "#1b1c1f", fillColor: FILL[CATEGORY_TONE[station?.flight_category]] ?? color("grey") });
+    marker.setStyle({ radius: selected ? 9 : 6, color: selected ? "#ffffff" : "#1b1c1f", fillColor: FILL[CATEGORY_TONE[station?.flight_category]] ?? color("grey") });
     marker.setRadius(selected ? 9 : 6);
     marker.setTooltipContent(hoverCard(airport, station));
   }
@@ -542,6 +567,7 @@ function renderPlan(plan) {
   $("fuel-litres").textContent = `${number(plan.block_fuel_litres)} litres`;
   $("plan-notes").replaceChildren(...plan.notes.map((text) => el("li", { text: `${text}.` })));
   $("plan-result").hidden = false;
+  checkFlight();
   drawRoute({ fit: true });
 }
 
@@ -587,6 +613,57 @@ async function calculatePlan() {
   }
 }
 
+/** The plan with full weather for its three airports, as both the brief and the go/no-go check need it. */
+async function loadFlight(plan) {
+  const query = $("sample-toggle").checked ? "?sample=true" : "";
+  const [departure, destination, alternate] = await Promise.all(
+    [plan.departure, plan.destination, plan.alternate].map((icao) => api(`/api/weather/${icao}${query}`)),
+  );
+  const aircraft = state.aircraft.find((item) => item.id === plan.aircraft);
+  return { plan, aircraft, stations: { departure, destination, alternate }, now: new Date() };
+}
+
+function showVerdict(tone, label, text, checks = []) {
+  $("verdict").dataset.tone = tone;
+  $("verdict-label").textContent = label;
+  $("verdict-text").textContent = text;
+  $("verdict-checks").replaceChildren(...checks);
+}
+
+async function checkFlight() {
+  const request = ++state.checkRequest;
+  const { plan } = state;
+  if (!plan) {
+    showVerdict("unknown", "No flight yet", "Enter a valid flight to see whether it can go.");
+    return;
+  }
+  if (!$("verdict-checks").children.length) showVerdict("unknown", "Checking", "Looking at the weather and limits.");
+  try {
+    const context = await loadFlight(plan);
+    if (request !== state.checkRequest) return;
+    const result = flightCheck(context);
+    const { stations, aircraft } = context;
+    const names = {
+      aircraft: aircraft.name, departure: `Leaving ${stations.departure.airport.city}`,
+      destination: `Arriving ${stations.destination.airport.city}, about ${dayTime(result.eta).slice(-5)} UTC`,
+      alternate: `Alternate ${stations.alternate.airport.city}`,
+    };
+    const [label, tone, text] = VERDICTS[result.level];
+    const basis = `${result.sample ? "Uses sample weather, not current conditions. " : ""}Training only. Assumes leaving now.`;
+    showVerdict(tone, label, `${text} ${basis}`, result.checks.map((check) => {
+      const icon = shape("svg", { viewBox: "0 0 20 20", class: "icon", "aria-hidden": "true" });
+      icon.append(shape("path", { d: CHECK_ICONS[check.level] }));
+      const badge = el("i", {}, icon);
+      badge.dataset.tone = VERDICTS[check.level][1];
+      return el("li", {}, badge, el("div", {},
+        el("strong", { text: names[check.role] }), el("span", { className: "visually-hidden", text: ` (${VERDICTS[check.level][0]}): ` }),
+        el("p", { text: check.reasons.join(" ") })));
+    }));
+  } catch (error) {
+    if (request === state.checkRequest) showVerdict("unknown", "Can’t tell", `The weather could not be loaded: ${error.message}.`);
+  }
+}
+
 async function exportBrief() {
   const button = $("export-brief");
   button.disabled = true;
@@ -600,13 +677,8 @@ async function exportBrief() {
       return;
     }
     $("planner-error").hidden = true;
-    const query = $("sample-toggle").checked ? "?sample=true" : "";
-    const [departure, destination, alternate] = await Promise.all(
-      [plan.departure, plan.destination, plan.alternate].map((icao) => api(`/api/weather/${icao}${query}`)),
-    );
+    const context = await loadFlight(plan);
     if (state.plan !== plan) throw new Error("The plan changed while the brief was being prepared. Export it again");
-    const aircraft = state.aircraft.find((item) => item.id === plan.aircraft);
-    const context = { plan, aircraft, stations: { departure, destination, alternate }, now: new Date() };
     renderBrief($("brief"), { ...context, alerts: dispatchAlerts(context) });
     printBrief(plan, context.now);
   } catch (error) {
@@ -637,6 +709,8 @@ function clearPlan() {
   state.plan = null;
   $("plan-result").hidden = true;
   drawRoute();
+  $("verdict-checks").replaceChildren();
+  checkFlight();
 }
 
 function clearAlternates() {
@@ -796,6 +870,7 @@ function initViews() {
 function refresh() {
   loadBriefing();
   loadOverview();
+  if (state.plan) checkFlight();
 }
 
 async function start() {

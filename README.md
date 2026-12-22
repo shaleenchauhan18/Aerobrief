@@ -6,7 +6,7 @@ Live flight dispatch, METAR/TAF decoding and approach minima for 15 Indian airpo
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/YOUR-USERNAME/aerobrief)
 
-![Overview with Delhi weather, forecast visibility and the planned flight](docs/screenshots/dashboard.png)
+![Overview with the go/no-go result, Delhi weather and forecast visibility](docs/screenshots/dashboard.png)
 
 ## The problem
 
@@ -21,7 +21,8 @@ AeroBrief brings those answers together, shows how each was reached, and exports
 - **Weather:** live METAR and TAF, raw and decoded, with flight category and ILS status.
 - **Runway wind:** headwind and crosswind for every runway end, the best runway, and an SVG wind-rose.
 - **Atmosphere and risk:** pressure and density altitude, cloud base, radiation fog and icing.
-- **Route map:** great-circle route with airports coloured by flight category.
+- **Route map:** great-circle route over satellite imagery, with airports coloured by flight category.
+- **Go/no-go check:** one result for the planned flight, with the reasons for the aircraft and each airport.
 - **Flight at a glance:** current weather at the departure, destination and alternate.
 - **Network status:** how many of the 15 airports are VFR, MVFR, IFR and LIFR now.
 - **Fuel planner:** Cessna 172S, Airbus A320 and Boeing 737-800, with alternate and reserve fuel.
@@ -62,7 +63,7 @@ flowchart LR
     API --> DATA
 ```
 
-The backend keeps weather for five minutes, and simultaneous requests for the same data share one upstream call. If AviationWeather.gov can't be reached, the app shows clearly labelled sample data and tries again after 30 seconds. The frontend is plain HTML, CSS and JavaScript with no build step, and the map is drawn from local coastline data rather than a tile service.
+The backend keeps weather for five minutes, and simultaneous requests for the same data share one upstream call. If AviationWeather.gov can't be reached, the app shows clearly labelled sample data and tries again after 30 seconds. The frontend is plain HTML, CSS and JavaScript with no build step, and the map shows satellite imagery over a locally stored coastline, so the route still appears if the imagery is unavailable.
 
 ### API
 
@@ -95,6 +96,19 @@ Interactive documentation is served at `/docs`.
 | Wind correction angle | `asin(wind speed / TAS × sin(wind − course))` |
 
 True airspeed uses the compressible-flow equations with the ISA pressure at altitude, treating indicated airspeed as calibrated.
+
+### Go/no-go check
+
+The check assumes the flight leaves now and uses the worst result from the aircraft and its three airports.
+
+| Result | When |
+|---|---|
+| No-go | A weight, fuel or range limit is exceeded; at the departure or destination, crosswind is over the limit, a thunderstorm is reported, or visibility or cloud is too low for the best runway or the aircraft; or there is a high risk of airframe icing for the Cessna |
+| Can't tell | The departure or destination has no METAR, or its wind or visibility is missing |
+| Go with caution | A value is close to a limit, a fog, icing or storm cloud risk is present, the report is old, low cloud or visibility has no ILS to support it, low visibility needs an approved crew and aircraft, the arrival forecast is missing, or the alternate is unsuitable |
+| Go | None of these apply |
+
+Forecasts count from now to one hour ahead at the departure, within an hour of arrival at the destination, and for two hours after that arrival time at the alternate.
 
 ### Weather thresholds
 
@@ -177,4 +191,4 @@ Each weather request has 4 seconds to connect, 8 seconds per read and 12 seconds
 
 ## Data sources
 
-Weather: [AviationWeather.gov](https://aviationweather.gov/data/api/). Runways: [OurAirports](https://ourairports.com/data/) (public domain). Magnetic variation: World Magnetic Model 2025. Coastline: [Natural Earth](https://www.naturalearthdata.com/) (public domain), simplified and stored in `frontend/land.json`. Typefaces: [Outfit](https://fonts.google.com/specimen/Outfit), and [B612 Mono](https://b612-font.com/), from the family designed for Airbus cockpit displays, for raw reports.
+Weather: [AviationWeather.gov](https://aviationweather.gov/data/api/). Runways: [OurAirports](https://ourairports.com/data/) (public domain). Magnetic variation: World Magnetic Model 2025. Coastline: [Natural Earth](https://www.naturalearthdata.com/) (public domain), simplified and stored in `frontend/land.json`. Satellite imagery: [NASA GIBS](https://earthdata.nasa.gov/gibs) Blue Marble, and [EOxCloudless](https://cloudless.eox.at) 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0. Typefaces: [Outfit](https://fonts.google.com/specimen/Outfit), and [B612 Mono](https://b612-font.com/), from the family designed for Airbus cockpit displays, for raw reports.

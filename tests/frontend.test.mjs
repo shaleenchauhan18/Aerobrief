@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { dispatchAlerts } from "../frontend/brief.js";
+import { flightCheck } from "../frontend/check.js";
 import { buildTafTimeline, hourlyWind, visibilityBlocks } from "../frontend/charts.js";
 import { topOfDescent, trueAirspeed, windCorrection } from "../frontend/e6b.js";
 
@@ -141,6 +142,60 @@ const station = (icao, { metar = {}, runway = {}, ...changes } = {}) => ({
 const alertsFor = (destination, plan = { problems: [] }) => dispatchAlerts({
   plan, aircraft: { crosswind_limit_kt: 20, piston: false }, now: new Date(ms(7)),
   stations: { departure: station("VIDP"), destination, alternate: station("VAPO") },
+});
+
+const calm = { metar: { wind: { speed_kt: 5 } } };
+const check = ({ departure = {}, destination = {}, alternate = {}, plan = {}, aircraft = {} } = {}) => {
+  const build = (icao, { metar = {}, ...changes }) =>
+    station(icao, { ...changes, metar: metar && { ...calm.metar, ...metar } });
+  const result = flightCheck({
+    plan: { problems: [], ete_minutes: 120, ...plan }, now: new Date(ms(7)),
+    aircraft: { crosswind_limit_kt: 20, piston: false, ...aircraft },
+    stations: { departure: build("VIDP", departure), destination: build("VABB", destination), alternate: build("VAPO", alternate) },
+  });
+  return { ...result, levels: result.checks.map(({ level }) => level).join(" ") };
+};
+
+test("a clear flight is a go, and routine IFR does not stop an airliner", () => {
+  assert.equal(check().levels, "go go go go");
+  assert.equal(check({ destination: { metar: { flight_category: "IFR" } } }).level, "go");
+  assert.equal(check({ destination: { metar: { flight_category: "IFR" } }, aircraft: { piston: true } }).level, "caution");
+  assert.equal(check({ destination: { metar: { flight_category: "IFR" }, runway: { ils: null } } }).level, "caution");
+});
+
+test("broken limits are a no-go", () => {
+  assert.equal(check({ plan: { problems: ["Too heavy"] } }).levels, "stop go go go");
+  assert.equal(check({ departure: { runway: { max_crosswind_kt: 21 } } }).levels, "go stop go go");
+  const storm = check({ destination: { metar: { weather: [{ descriptor: "TS", recent: false, description: "Thunderstorm" }] } } });
+  assert.equal(storm.levels, "go go stop go");
+  assert.match(storm.checks[2].reasons[0], /Thunderstorm/);
+});
+
+test("low visibility depends on the runway and the aircraft", () => {
+  const fog = { metar: { ils_status: "CAT III", flight_category: "LIFR" } };
+  assert.equal(check({ destination: { ...fog, runway: { ils: "CAT III" } } }).level, "caution");
+  assert.equal(check({ destination: { ...fog, runway: { ils: "CAT III" } }, aircraft: { piston: true } }).level, "stop");
+  assert.equal(check({ destination: { ...fog, runway: { below_ils_capability: true } } }).level, "stop");
+});
+
+test("only forecasts for the hours in use count", () => {
+  const fogAt = (from, to) => ({ taf: taf([group("BASE", 6, 36, visibility(9999)), group("TEMPO", from, to, visibility(300))]) });
+  assert.equal(check({ destination: fogAt(9, 10) }).levels, "go go stop go");
+  assert.equal(check({ destination: fogAt(14, 18) }).level, "go");
+  assert.equal(check({ departure: fogAt(9, 10) }).level, "go");
+  assert.equal(check({ destination: { taf: null } }).level, "caution");
+  assert.match(check({ destination: { taf: taf([group("BASE", 6, 8, visibility(9999))], 6, 8) } }).checks[2].reasons[0], /ends before arrival/);
+});
+
+test("missing weather is never a go, and a poor alternate only asks for another", () => {
+  const missing = { metar: null, atmosphere: null };
+  assert.equal(check({ destination: missing }).level, "unknown");
+  assert.equal(check({ departure: { metar: { wind: null } } }).level, "unknown");
+  assert.equal(check({ departure: { runway: { max_crosswind_kt: 30 } }, destination: missing }).level, "stop");
+  const alternate = check({ alternate: missing });
+  assert.equal(alternate.levels, "go go go caution");
+  assert.ok(alternate.checks[3].reasons.includes("Choose another alternate."));
+  assert.equal(check({ alternate: { source: "sample" } }).sample, true);
 });
 
 test("a clear briefing has no alerts", () => assert.deepEqual(alertsFor(station("VABB")), []));
