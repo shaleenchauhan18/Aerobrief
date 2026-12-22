@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -134,13 +135,49 @@ def alternates(client, **changes):
 
 def test_alternates_rank_live_weather_in_one_request(client, upstream):
     upstream.metar = httpx.Response(200, text=NETWORK)
+    upstream.taf = httpx.Response(204)
     body = alternates(client).json()
     status = {a["icao"]: a["status"] for a in body["alternates"]}
     assert body["source"] == "live" and body["alternates"][0]["icao"] == "VIJP"
     assert status == {"VIJP": "suitable", "VIAR": "unknown", "VILK": "unknown", "VIGR": "unsuitable"}
     assert all(a["distance_nm"] <= 250 for a in body["alternates"])
     client.get("/api/overview")
-    assert upstream.calls == 1
+    alternates(client)
+    assert upstream.calls == 2  # one for METARs and one for TAFs, however many airports
+
+
+def network_taf(body, icao="VIJP"):
+    """A TAF valid from two hours ago for a day, whatever the date."""
+    start = datetime.now(timezone.utc) - timedelta(hours=2)
+    return f"TAF {icao} {start:%d%H}00Z {start:%d%H}/{start + timedelta(days=1):%d%H} {body}\n"
+
+
+def find(body, icao):
+    return next(a for a in body["alternates"] if a["icao"] == icao)
+
+
+def test_alternates_use_the_forecast_on_arrival(client, upstream):
+    upstream.metar = httpx.Response(200, text=NETWORK)
+    upstream.taf = httpx.Response(200, text=network_taf("27008KT 0400 FG") + network_taf("27008KT 6000 NSC", "VILK"))
+    body = alternates(client, departure="VABB").json()
+    foggy, clear = find(body, "VIJP"), find(body, "VILK")
+    assert foggy["status"] == "unsuitable" and foggy["basis"] == "forecast"
+    assert clear["status"] == "suitable" and clear["arrival_at"] > body["destination_arrival_at"]
+    assert find(alternates(client, aircraft=None).json(), "VIJP")["basis"] == "metar"
+
+
+def test_alternates_fall_back_to_metars_without_forecasts(client, upstream):
+    upstream.metar = httpx.Response(200, text=NETWORK)
+    upstream.taf = httpx.ReadTimeout("slow")
+    item = find(alternates(client).json(), "VIJP")
+    assert item["status"] == "suitable" and item["basis"] == "metar"
+    assert "No forecast" in item["cautions"][-1]
+
+
+def test_sample_alternates_use_sample_time(client):
+    body = alternates(client, sample=True, departure="VABB").json()
+    assert body["destination_arrival_at"][8:10] == "22"
+    assert {a["basis"] for a in body["alternates"]} == {"forecast"}
 
 
 def test_alternates_options(client, upstream):

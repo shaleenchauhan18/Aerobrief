@@ -4,7 +4,7 @@ import logging
 import os
 import re
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path as FilePath
 from typing import Annotated, Literal
 
@@ -16,10 +16,10 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from .cache import TTLCache
 from .calculations import (
-    AIRCRAFT, ALTERNATE_MINIMA, MAX_ALTERNATE_DISTANCE_NM, aircraft_presets, analyse_atmosphere,
-    analyse_runways, nearest_alternate, plan_flight, rank_alternates,
+    AIRCRAFT, ALTERNATE_MINIMA, MAX_ALTERNATE_DISTANCE_NM, aircraft_presets, airport_distance_nm,
+    analyse_atmosphere, analyse_runways, leg_profile, nearest_alternate, plan_flight, rank_alternates,
 )
-from .metar_parser import DecodedMetar, decode_metar, decode_taf
+from .metar_parser import DecodedMetar, DecodedTaf, decode_metar, decode_taf
 
 ROOT = FilePath(__file__).resolve().parent
 API_BASE = "https://aviationweather.gov/api/data"
@@ -88,7 +88,10 @@ class AlternatesRequest(BaseModel):
     crosswind_limit_kt: float = Field(gt=0, le=60)
     departure: Icao | None = Field(None, description="Excluded from the results")
     aircraft: Literal["C172", "A320", "B738"] | None = Field(
-        None, description="Applies this aircraft's minimum runway length"
+        None, description="Applies its minimum runway length, and judges weather at its arrival time"
+    )
+    altitude_ft: int | None = Field(
+        None, ge=1000, le=45000, description="Cruise altitude; the aircraft's usual one if omitted"
     )
     max_distance_nm: float = Field(MAX_ALTERNATE_DISTANCE_NM, gt=0, le=MAX_ALTERNATE_DISTANCE_NM)
     sample: bool = False
@@ -223,6 +226,25 @@ def sample_network() -> dict:
     return {"source": "sample", "reports": decode_reports(reports)}
 
 
+async def load_forecasts() -> tuple[dict[str, DecodedTaf], float]:
+    try:
+        reports = await fetch_reports("taf", [airport["icao"] for airport in AIRPORTS])
+    except UpstreamError as error:
+        logger.warning("Forecasts: %s", error)
+        return {}, FALLBACK_TTL
+    return decode_forecasts(reports), LIVE_TTL
+
+
+def decode_forecasts(raw_reports: dict[str, str]) -> dict[str, DecodedTaf]:
+    decoded = {}
+    for icao, raw in raw_reports.items():
+        try:
+            decoded[icao] = decode_taf(raw)
+        except ValueError:
+            logger.exception("Could not decode TAF %r", raw)
+    return decoded
+
+
 def decode_reports(raw_reports: dict[str, str]) -> dict[str, DecodedMetar]:
     decoded = {}
     for icao, raw in raw_reports.items():
@@ -238,6 +260,18 @@ async def network_weather(sample: bool) -> dict:
         return sample_network()
     network, _ = await cache.get_or_load("network", load_network)
     return network
+
+
+async def network_forecasts(network: dict) -> tuple[dict[str, DecodedTaf], datetime]:
+    """Forecasts to go with the network's METARs, and the time to treat as now.
+
+    Sample reports have fixed times, so they are read at the time they were made.
+    """
+    if network["source"] == "sample":
+        forecasts = decode_forecasts({icao: sample["taf"] for icao, sample in SAMPLES.items()})
+        return forecasts, max(metar.observed_at for metar in network["reports"].values())
+    forecasts, _ = await cache.get_or_load("forecasts", load_forecasts)
+    return forecasts, datetime.now(timezone.utc)
 
 
 @app.get("/api/health", tags=["system"])
@@ -317,14 +351,36 @@ async def route_alternates(request: AlternatesRequest) -> dict:
     destination = find_airport(request.destination)
     exclude = frozenset({find_airport(request.departure)["icao"]} if request.departure else ())
     network = await network_weather(request.sample)
+    arrival, timing = None, {}
+    if request.aircraft:
+        preset = AIRCRAFT[request.aircraft]
+        altitude = request.altitude_ft or preset.default_altitude_ft
+        forecasts, now = await network_forecasts(network)
+        arrival = now
+        departure = find_airport(request.departure) if request.departure else destination
+        if departure is not destination:
+            arrival += timedelta(hours=leg_profile(
+                preset, airport_distance_nm(departure, destination), altitude,
+                departure["elevation_ft"], destination["elevation_ft"],
+            )["hours"])
+
+        def arrival_at(airport: dict, distance: float) -> datetime:
+            diversion = leg_profile(
+                preset, distance, min(altitude, preset.alternate_altitude_ft),
+                destination["elevation_ft"], airport["elevation_ft"],
+            )
+            return arrival + timedelta(hours=diversion["hours"])
+
+        timing = {"forecasts": forecasts, "now": now, "arrival_at": arrival_at}
     alternates = rank_alternates(
         destination, AIRPORTS, network["reports"], request.crosswind_limit_kt,
         AIRCRAFT[request.aircraft].min_runway_ft if request.aircraft else 0,
-        request.max_distance_nm, exclude,
+        request.max_distance_nm, exclude, **timing,
     )
     return {
         "destination": destination["icao"],
         "source": network["source"],
+        "destination_arrival_at": arrival,
         "crosswind_limit_kt": request.crosswind_limit_kt,
         "max_distance_nm": request.max_distance_nm,
         "minima": {"with_ils": ALTERNATE_MINIMA[True], "without_ils": ALTERNATE_MINIMA[False]},

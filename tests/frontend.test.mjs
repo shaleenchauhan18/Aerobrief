@@ -145,11 +145,11 @@ const alertsFor = (destination, plan = { problems: [] }) => dispatchAlerts({
 });
 
 const calm = { metar: { wind: { speed_kt: 5 } } };
-const check = ({ departure = {}, destination = {}, alternate = {}, plan = {}, aircraft = {} } = {}) => {
+const check = ({ departure = {}, destination = {}, alternate = {}, plan = {}, aircraft = {}, finder = null } = {}) => {
   const build = (icao, { metar = {}, ...changes }) =>
     station(icao, { ...changes, metar: metar && { ...calm.metar, ...metar } });
   const result = flightCheck({
-    plan: { problems: [], ete_minutes: 120, ...plan }, now: new Date(ms(7)),
+    plan: { problems: [], ete_minutes: 120, ...plan }, now: new Date(ms(7)), alternate: finder,
     aircraft: { crosswind_limit_kt: 20, piston: false, ...aircraft },
     stations: { departure: build("VIDP", departure), destination: build("VABB", destination), alternate: build("VAPO", alternate) },
   });
@@ -196,6 +196,21 @@ test("missing weather is never a go, and a poor alternate only asks for another"
   assert.equal(alternate.levels, "go go go caution");
   assert.ok(alternate.checks[3].reasons.includes("Choose another alternate."));
   assert.equal(check({ alternate: { source: "sample" } }).sample, true);
+});
+
+test("the alternate finder's result is used when there is one", () => {
+  const finder = { status: "suitable", reasons: [], cautions: [], conditions: { visibility: { meters: 5000 } }, basis: "forecast", runway: "28" };
+  const missing = { metar: null, atmosphere: null };
+  assert.equal(check({ alternate: missing, finder }).level, "go");
+  const poor = check({ finder: { ...finder, status: "unsuitable", reasons: ["Visibility 400 m is below 1,500 m"] } });
+  assert.equal(poor.levels, "go go go caution");
+  assert.deepEqual(poor.checks[3].reasons, ["Visibility 400 m is below 1,500 m.", "Choose another alternate."]);
+});
+
+test("a sample flight leaves when its reports were made", () => {
+  const sample = { source: "sample" };
+  const result = check({ departure: sample, destination: sample, alternate: sample });
+  assert.equal(result.eta, ms(8));
 });
 
 test("a clear briefing has no alerts", () => assert.deepEqual(alertsFor(station("VABB")), []));

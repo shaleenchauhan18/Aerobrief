@@ -613,6 +613,20 @@ async function calculatePlan() {
   }
 }
 
+/** The alternate finder's verdict on the planned alternate, or null if it is too far away to be listed. */
+async function loadAlternate(plan, aircraft) {
+  try {
+    const { alternates } = await fetchAlternates({
+      destination: plan.destination, departure: plan.departure, aircraft: aircraft.id,
+      crosswind_limit_kt: aircraft.crosswind_limit_kt, altitude_ft: Math.round(plan.planned_altitude_ft),
+    });
+    return alternates.find(({ icao }) => icao === plan.alternate) ?? null;
+  } catch (error) {
+    console.warn("Alternate check unavailable:", error.message);
+    return null;
+  }
+}
+
 /** The plan with full weather for its three airports, as both the brief and the go/no-go check need it. */
 async function loadFlight(plan) {
   const query = $("sample-toggle").checked ? "?sample=true" : "";
@@ -639,9 +653,10 @@ async function checkFlight() {
   }
   if (!$("verdict-checks").children.length) showVerdict("unknown", "Checking", "Looking at the weather and limits.");
   try {
-    const context = await loadFlight(plan);
+    const preset = state.aircraft.find((item) => item.id === plan.aircraft);
+    const [context, alternate] = await Promise.all([loadFlight(plan), loadAlternate(plan, preset)]);
     if (request !== state.checkRequest) return;
-    const result = flightCheck(context);
+    const result = flightCheck({ ...context, alternate });
     const { stations, aircraft } = context;
     const names = {
       aircraft: aircraft.name, departure: `Leaving ${stations.departure.airport.city}`,
@@ -720,7 +735,7 @@ function clearAlternates() {
 }
 
 function alternateRow(item) {
-  const { metar } = item;
+  const { conditions } = item;
   const label = { suitable: "Suitable", unsuitable: "Not suitable", unknown: "Unknown" }[item.status];
   const verdict = el("strong", { className: "pill", text: item.status === "suitable" ? `${label}, ${item.score}/100` : label });
   verdict.dataset.tone = { suitable: "good", unsuitable: "bad", unknown: "unknown" }[item.status];
@@ -740,21 +755,29 @@ function alternateRow(item) {
     result.append(use);
   }
   const weather = el("td", {});
-  if (metar) {
+  if (conditions) {
     const category = el("strong", { className: "pill", text: item.flight_category ?? "–" });
     category.dataset.tone = CATEGORY_TONE[item.flight_category] ?? "unknown";
     weather.append(category,
-      el("small", { text: visibilityText(metar.visibility) }),
-      el("small", { text: metar.ceiling_ft_agl == null ? "No ceiling" : `Ceiling ${feet(metar.ceiling_ft_agl)}` }));
+      el("small", { text: visibilityText(conditions.visibility) }),
+      el("small", { text: conditions.ceiling_ft_agl == null ? "No ceiling" : `Ceiling ${feet(conditions.ceiling_ft_agl)}` }));
   } else weather.textContent = "–";
+  const arrival = el("td", { text: item.arrival_at ? `${dayTime(item.arrival_at).slice(-5)} UTC` : "–" });
+  if (item.basis) arrival.append(el("small", { text: item.basis === "forecast" ? "Forecast" : "Current report" }));
   const runway = el("td", { text: item.runway ?? "–" });
   if (item.runway) {
     runway.append(el("small", { text: `Crosswind ${item.crosswind_kt} kt` }),
       el("small", { text: item.ils ? `${item.ils}${item.ils_verified ? "" : "*"}` : "No ILS listed" }));
   }
   return el("tr", {}, el("td", {}, el("strong", { text: item.icao }), el("small", { text: item.city })),
-    el("td", { text: `${item.distance_nm} NM` }), weather, runway, result);
+    el("td", { text: `${item.distance_nm} NM` }), arrival, weather, runway, result);
 }
+
+const fetchAlternates = (request) => api("/api/route/alternates", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ ...request, sample: $("sample-toggle").checked }),
+});
 
 async function submitAlternates(event) {
   event.preventDefault();
@@ -768,23 +791,21 @@ async function submitAlternates(event) {
     if (!/^[a-z]{4}$/i.test(destination.trim())) throw new Error("Enter a four-letter destination ICAO code, such as VIDP");
     if (!(Number(limit) > 0 && Number(limit) <= 60)) throw new Error("Enter a crosswind limit between 1 and 60 kt");
     const departure = findAirport($("planner").elements.departure.value);
-    const body = await api("/api/route/alternates", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        destination, crosswind_limit_kt: Number(limit), aircraft: $("aircraft-select").value,
-        departure: departure?.icao ?? null, sample: $("sample-toggle").checked,
-      }),
+    let altitude = null;
+    try { altitude = parseAltitude($("planner").elements.altitude.value); } catch { /* use the aircraft's usual altitude */ }
+    const body = await fetchAlternates({
+      destination, crosswind_limit_kt: Number(limit), aircraft: $("aircraft-select").value,
+      departure: departure?.icao ?? null, altitude_ft: altitude >= 1000 && altitude <= 45000 ? altitude : null,
     });
     if (request !== state.alternatesRequest) return;
     const count = body.alternates.filter((item) => item.status === "suitable").length;
     $("alternates-summary").textContent = body.alternates.length
-      ? `${count} of ${body.alternates.length} airports within ${body.max_distance_nm} NM of ${body.destination} are suitable, using ${body.source === "live" ? "live" : "sample"} weather${departure && departure.icao !== body.destination ? ` and leaving out departure ${departure.icao}` : ""}.`
+      ? `${count} of ${body.alternates.length} airports within ${body.max_distance_nm} NM of ${body.destination} are suitable for an arrival at ${body.destination} about ${dayTime(body.destination_arrival_at).slice(-5)} UTC, using ${body.source === "live" ? "live" : "sample"} weather${departure && departure.icao !== body.destination ? ` and leaving out departure ${departure.icao}` : ""}.`
       : `No airport in the dataset is within ${body.max_distance_nm} NM of ${body.destination}.`;
     $("alternates-table").tBodies[0].replaceChildren(...body.alternates.map(alternateRow));
     $("alternates-table").hidden = !body.alternates.length;
     const { with_ils: ils, without_ils: other } = body.minima;
-    $("alternates-note").textContent = `Planning minima: ${number(ils.visibility_m)} m and ${ils.ceiling_ft} ft with ILS, ${number(other.visibility_m)} m and ${number(other.ceiling_ft)} ft without. Score is half distance, half weather margin. Based on current METARs, not the forecast at arrival. * ILS unconfirmed.`;
+    $("alternates-note").textContent = `Planning minima: ${number(ils.visibility_m)} m and ${ils.ceiling_ft} ft with ILS, ${number(other.visibility_m)} m and ${number(other.ceiling_ft)} ft without. Score is half distance, half weather margin. Each airport is judged on the worst weather forecast within an hour of reaching it, leaving now. * ILS unconfirmed.`;
     $("alternates-result").hidden = false;
   } catch (error) {
     if (request !== state.alternatesRequest) return;

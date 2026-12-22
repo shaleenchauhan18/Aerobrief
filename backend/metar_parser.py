@@ -99,6 +99,7 @@ class Conditions(BaseModel):
     cavok: bool = False
     rvr: list[RVR] = []
     weather: list[WeatherPhenomenon] = []
+    weather_ended: bool = False
     clouds: list[CloudLayer] = []
     sky_clear: bool = False
     ceiling_ft_agl: int | None = None
@@ -137,6 +138,12 @@ class DecodedTaf(BaseModel):
     periods: list[TafPeriod] = []
 
 
+class ExpectedConditions(Conditions):
+    """One state a TAF allows for at a given time."""
+    flight_category: FlightCategory | None = None
+    ils_status: ILSStatus | None = None
+
+
 def resolve_time(
     day: int, hour: int, minute: int = 0, reference: datetime | None = None
 ) -> datetime | None:
@@ -155,6 +162,61 @@ def resolve_time(
             continue
         candidates.append(base + timedelta(hours=hour, minutes=minute))
     return min(candidates, key=lambda c: abs(c - reference), default=None)
+
+
+def expected_conditions(taf: DecodedTaf, start: datetime, end: datetime) -> list[ExpectedConditions]:
+    """Every distinct state the TAF allows for between two times, or an empty list if it does not cover them.
+
+    While a BECMG change is under way both the old and new states count. TEMPO and PROB groups add
+    states without changing the prevailing one. Groups inherit whatever they do not mention.
+    """
+    if not (taf.periods and taf.valid_from and taf.valid_to and taf.valid_from <= start and end <= taf.valid_to):
+        return []
+
+    def apply(state: dict, period: TafPeriod) -> dict:
+        state = dict(state)
+        if period.visibility:
+            state["visibility"] = period.visibility
+        if period.clouds or period.sky_clear:
+            state.update(clouds=period.clouds, sky_clear=period.sky_clear, ceiling_ft_agl=period.ceiling_ft_agl)
+        if period.wind:
+            state["wind"] = period.wind
+        if period.weather or period.weather_ended or period.cavok:
+            state["weather"] = period.weather
+        return state
+
+    times = {start} | {
+        time for period in taf.periods for time in (period.valid_from, period.valid_to)
+        if time and start < time < end
+    }
+    found: list[dict] = []
+    for time in sorted(times):
+        prevailing: list[dict] = [{}]
+        temporary: list[TafPeriod] = []
+        for period in taf.periods:
+            if period.valid_from is None or time < period.valid_from:
+                continue
+            ongoing = period.valid_to is not None and time < period.valid_to
+            if period.change == "TEMPO" or period.change.startswith("PROB"):
+                if ongoing:
+                    temporary.append(period)
+                continue
+            changed = [apply(state, period) for state in prevailing]
+            prevailing = prevailing + changed if period.change == "BECMG" and ongoing else changed
+        for state in prevailing + [apply(state, period) for state in prevailing for period in temporary]:
+            if state not in found:
+                found.append(state)
+
+    results = []
+    for state in found:
+        visibility = state["visibility"].meters if state.get("visibility") else None
+        ceiling = state.get("ceiling_ft_agl")
+        results.append(ExpectedConditions(
+            **state,
+            flight_category=classify_flight_category(visibility, ceiling),
+            ils_status=classify_ils_status(visibility, ceiling),
+        ))
+    return results
 
 
 def _signed(value: str) -> int:
@@ -296,7 +358,9 @@ def _parse_conditions(tokens: list[str]) -> dict:
             data["qnh_inhg"] = round(hpa / HPA_PER_INHG, 2)
         elif weather := parse_weather(token):
             data["weather"].append(weather)
-        elif token not in {"NSW", "//", "////", "//////"} and not token.startswith(("TX", "TN")):
+        elif token == "NSW":
+            data["weather_ended"] = True
+        elif token not in {"//", "////", "//////"} and not token.startswith(("TX", "TN")):
             data["unparsed"].append(token)
 
     bases = [

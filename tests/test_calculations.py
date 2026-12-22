@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 import math
 from pathlib import Path
 
@@ -6,10 +7,10 @@ import pytest
 
 from backend.calculations import (
     AIRCRAFT, airport_distance_nm, analyse_atmosphere, analyse_runways, cloud_base_agl,
-    assess_alternate, density_altitude, nearest_alternate, plan_flight, pressure_altitude,
+    assess_alternate, assess_on_arrival, density_altitude, nearest_alternate, plan_flight, pressure_altitude,
     rank_alternates, wind_components,
 )
-from backend.metar_parser import Wind, decode_metar
+from backend.metar_parser import Wind, decode_metar, decode_taf, expected_conditions
 
 AIRPORTS = json.loads(
     (Path(__file__).parent.parent / "backend/data/airports.json").read_text(encoding="utf-8")
@@ -152,6 +153,41 @@ def test_ranking_weighs_distance_and_weather():
     ranked = rank_alternates(BY_ICAO["VIDP"], AIRPORTS, {i: clear for i in BY_ICAO}, 38, 6500)
     scores = [r["score"] for r in ranked]
     assert scores == sorted(scores, reverse=True) and len(ranked) == 4
+
+
+UTC_DAY = datetime(2026, 12, 22, tzinfo=timezone.utc)
+FORECAST = (
+    "TAF VIJP 220500Z 2206/2312 27005KT 6000 NSC TEMPO 2210/2212 1000 TSRA "
+    "BECMG 2214/2216 0400 FG BECMG 2220/2222 5000 NSW"
+)
+
+
+@pytest.mark.parametrize("start, end, visibilities", [
+    (7, 9, {6000}), (9, 11, {6000, 1000}), (14, 15, {6000, 400}), (16, 18, {400}), (22, 23, {5000}),
+    (2, 4, set()), (35, 40, set()),
+])
+def test_expected_conditions(start, end, visibilities):
+    taf = decode_taf(FORECAST, UTC_DAY)
+    states = expected_conditions(taf, UTC_DAY + timedelta(hours=start), UTC_DAY + timedelta(hours=end))
+    assert {state.visibility.meters for state in states} == visibilities
+    assert all(state.wind.speed_kt == 5 for state in states)
+    if start == 22:
+        assert states[0].weather == []
+
+
+@pytest.mark.parametrize("now, arrival, status, caution", [
+    (7, 8, "suitable", None), (8, 10, "unsuitable", "Thunderstorm with rain forecast"),
+    (13, 17, "unsuitable", "Fog forecast"), (20, 24, "suitable", None),
+    (33, 37, "suitable", "No forecast for the arrival time; using the current METAR"),
+])
+def test_alternate_on_arrival(now, arrival, status, caution):
+    metar = decode_metar("METAR VIJP 220700Z 27005KT CAVOK 20/10 Q1013")
+    result = assess_on_arrival(
+        BY_ICAO["VIJP"], 100, metar, decode_taf(FORECAST, UTC_DAY),
+        UTC_DAY + timedelta(hours=now), UTC_DAY + timedelta(hours=arrival), 38, 6500,
+    )
+    assert result["status"] == status
+    assert caution is None or caution in result["cautions"]
 
 
 def test_dataset():

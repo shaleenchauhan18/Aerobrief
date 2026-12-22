@@ -26,7 +26,7 @@ AeroBrief brings those answers together, shows how each was reached, and exports
 - **Flight at a glance:** current weather at the departure, destination and alternate.
 - **Network status:** how many of the 15 airports are VFR, MVFR, IFR and LIFR now.
 - **Fuel planner:** Cessna 172S, Airbus A320 and Boeing 737-800, with alternate and reserve fuel.
-- **Alternate finder:** airports within 250 NM ranked by distance and weather margin.
+- **Alternate finder:** airports within 250 NM ranked by distance and the weather forecast for when the flight would get there.
 - **Forecast charts:** 24 hours of visibility and wind, shaded below IFR and CAT I minima.
 - **Calculators:** top of descent, true airspeed and wind correction angle.
 - **Dispatch brief:** printable PDF with the route, weather, runway wind, fuel and risk alerts.
@@ -108,7 +108,11 @@ The check assumes the flight leaves now and uses the worst result from the aircr
 | Go with caution | A value is close to a limit, a fog, icing or storm cloud risk is present, the report is old, low cloud or visibility has no ILS to support it, low visibility needs an approved crew and aircraft, the arrival forecast is missing, or the alternate is unsuitable |
 | Go | None of these apply |
 
-Forecasts count from now to one hour ahead at the departure, within an hour of arrival at the destination, and for two hours after that arrival time at the alternate.
+Forecasts count from now to one hour ahead at the departure, within an hour of arrival at the destination, and within an hour of reaching the alternate, which is judged by the alternate finder.
+
+### Weather at arrival
+
+With an aircraft given, the alternate finder assumes the flight leaves now, flies to the destination and then diverts. Each airport is judged on the worst weather its TAF allows within an hour of reaching it, including `TEMPO` and `PROB` groups and both sides of a `BECMG` change. If the TAF does not cover that time, the current METAR is used and the result says so. Sample data is read at the time its reports were made.
 
 ### Weather thresholds
 
@@ -186,7 +190,7 @@ Each weather request has 4 seconds to connect, 8 seconds per read and 12 seconds
 - **ILS categories:** most are unconfirmed and marked `*`. `ils_verified` in [`airports.json`](backend/data/airports.json) records which ones are confirmed. Check AIP India.
 - **Aircraft figures:** typical planning values, not flight manual data.
 - **Fuel:** assumes still air and a direct route.
-- **Alternates:** the finder uses current METARs, not the forecast at arrival. Leaving the planner's alternate blank picks the nearest airport without checking its weather.
+- **Alternates:** arrival times assume still air and leaving now, and a TAF covers only the area around its airport. Leaving the planner's alternate blank picks the nearest airport without checking its weather.
 - **Goa:** Dabolim is `VOGO`. The former code `VAGO` also works.
 
 ## Data sources

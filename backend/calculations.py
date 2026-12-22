@@ -1,7 +1,11 @@
 import math
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
 
-from .metar_parser import PRECIPITATION, DecodedMetar, Wind
+from .metar_parser import (
+    PRECIPITATION, Conditions, DecodedMetar, DecodedTaf, Wind, expected_conditions,
+)
 
 STANDARD_PRESSURE_HPA = 1013.25
 FEET_PER_HPA = 27.0
@@ -10,6 +14,7 @@ EARTH_RADIUS_NM = 3440.065
 CONTINGENCY_RATE = 0.05
 MAX_ALTERNATE_DISTANCE_NM = 250
 MAX_TAILWIND_KT = 10
+ARRIVAL_WINDOW = timedelta(hours=1)
 ALTERNATE_MINIMA = {
     True: {"visibility_m": 1500, "ceiling_ft": 400},
     False: {"visibility_m": 3000, "ceiling_ft": 1000},
@@ -326,30 +331,33 @@ def _landing_runway(rows: list[dict], crosswind_limit_kt: float, min_runway_ft: 
 
 
 def assess_alternate(
-    airport: dict, distance_nm: float, metar: DecodedMetar | None,
+    airport: dict, distance_nm: float, conditions: Conditions | None,
     crosswind_limit_kt: float, min_runway_ft: int,
-    max_distance_nm: float = MAX_ALTERNATE_DISTANCE_NM,
+    max_distance_nm: float = MAX_ALTERNATE_DISTANCE_NM, forecast: bool = False,
 ) -> dict:
+    """Judge one set of conditions, either the current METAR or a state from the forecast."""
+    report = "forecast" if forecast else "METAR"
     result = {
         "icao": airport["icao"], "name": airport["name"], "city": airport["city"],
         "distance_nm": _tenth(distance_nm), "status": "unknown", "score": None,
         "weather_margin_pct": None, "flight_category": None, "runway": None,
         "crosswind_kt": None, "ils": None, "ils_verified": False, "minima": None,
-        "reasons": [], "cautions": [], "metar": metar,
+        "reasons": [], "cautions": [], "conditions": conditions,
+        "basis": report.lower() if conditions else None, "arrival_at": None,
     }
     if longest_runway_ft(airport) < min_runway_ft:
         return {**result, "status": "unsuitable",
                 "reasons": [f"No runway of at least {min_runway_ft:,} ft"]}
-    if metar is None:
+    if conditions is None:
         return {**result, "reasons": ["No current METAR"]}
-    result["flight_category"] = metar.flight_category
+    result["flight_category"] = conditions.flight_category
     missing = [
-        name for name, value in (("wind", metar.wind), ("visibility", metar.visibility)) if value is None
+        name for name, value in (("wind", conditions.wind), ("visibility", conditions.visibility)) if value is None
     ]
     if missing:
-        return {**result, "reasons": [f"METAR does not report {' or '.join(missing)}"]}
+        return {**result, "reasons": [f"{report[0].upper()}{report[1:]} does not report {' or '.join(missing)}"]}
 
-    rows = analyse_runways(airport["runways"], metar.wind, metar.ils_status)["runways"]
+    rows = analyse_runways(airport["runways"], conditions.wind, conditions.ils_status)["runways"]
     runway = _landing_runway(rows, crosswind_limit_kt, min_runway_ft)
     reasons = []
     if runway is None:
@@ -359,7 +367,7 @@ def assess_alternate(
         )
         reasons.append(f"No runway within the {crosswind_limit_kt:g} kt crosswind limit")
     minima = ALTERNATE_MINIMA[runway["ils"] is not None]
-    visibility, ceiling = metar.visibility.meters, metar.ceiling_ft_agl
+    visibility, ceiling = conditions.visibility.meters, conditions.ceiling_ft_agl
     if visibility < minima["visibility_m"]:
         reasons.append(f"Visibility {visibility:,} m is below {minima['visibility_m']:,} m")
     if ceiling is not None and ceiling < minima["ceiling_ft"]:
@@ -372,7 +380,7 @@ def assess_alternate(
     )
     proximity = max(0.0, 1 - distance_nm / max_distance_nm)
     cautions = [
-        f"{weather.description} reported" for weather in metar.weather
+        f"{weather.description} {'forecast' if forecast else 'reported'}" for weather in conditions.weather
         if not weather.recent and (weather.descriptor == "TS" or "FG" in weather.phenomena)
     ]
     return {
@@ -390,21 +398,59 @@ def assess_alternate(
     }
 
 
+def assess_on_arrival(
+    airport: dict, distance_nm: float, metar: DecodedMetar | None, taf: DecodedTaf | None,
+    now: datetime, arrival: datetime, *limits,
+) -> dict:
+    """Judge the worst weather forecast within an hour of arrival, or the current METAR without a forecast."""
+    current = assess_alternate(airport, distance_nm, metar, *limits)
+    states = []
+    if taf and taf.valid_from and taf.valid_to and taf.valid_from <= arrival <= taf.valid_to:
+        states = expected_conditions(
+            taf, max(now, arrival - ARRIVAL_WINDOW, taf.valid_from), min(arrival + ARRIVAL_WINDOW, taf.valid_to)
+        )
+    if not states:
+        if current["conditions"]:
+            current["cautions"] = [*current["cautions"], "No forecast for the arrival time; using the current METAR"]
+        else:
+            current["reasons"] = ["No current METAR, and no forecast for the arrival time"]
+        return {**current, "arrival_at": arrival}
+
+    order = {"unsuitable": 0, "unknown": 1, "suitable": 2}
+    results = [assess_alternate(airport, distance_nm, state, *limits, forecast=True) for state in states]
+    worst = min(results, key=lambda r: (order[r["status"]], r["score"] or 0))
+    worst["cautions"] = list(dict.fromkeys(text for result in results for text in result["cautions"]))
+    if worst["status"] == "suitable" and current["status"] == "unsuitable":
+        worst["cautions"].append("Below limits now, but forecast to improve")
+    return {**worst, "arrival_at": arrival}
+
+
 def rank_alternates(
     destination: dict, airports: list[dict], reports: dict[str, DecodedMetar],
     crosswind_limit_kt: float, min_runway_ft: int = 0,
     max_distance_nm: float = MAX_ALTERNATE_DISTANCE_NM, exclude: frozenset[str] = frozenset(),
+    forecasts: dict[str, DecodedTaf] | None = None, now: datetime | None = None,
+    arrival_at: Callable[[dict, float], datetime] | None = None,
 ) -> list[dict]:
-    """Suitable airports first by score, then those without weather, then unsuitable ones by distance."""
+    """Suitable airports first by score, then those without weather, then unsuitable ones by distance.
+
+    With `arrival_at`, each airport is judged on the forecast for the time the flight would reach it.
+    """
     results = []
+    limits = (crosswind_limit_kt, min_runway_ft, max_distance_nm)
     for airport in airports:
         if airport["icao"] == destination["icao"] or airport["icao"] in exclude:
             continue
         distance = airport_distance_nm(destination, airport)
-        if distance <= max_distance_nm:
-            results.append(assess_alternate(
-                airport, distance, reports.get(airport["icao"]),
-                crosswind_limit_kt, min_runway_ft, max_distance_nm,
+        if distance > max_distance_nm:
+            continue
+        metar = reports.get(airport["icao"])
+        if arrival_at is None:
+            results.append(assess_alternate(airport, distance, metar, *limits))
+        else:
+            taf = (forecasts or {}).get(airport["icao"])
+            results.append(assess_on_arrival(
+                airport, distance, metar, taf, now, arrival_at(airport, distance), *limits
             ))
     order = {"suitable": 0, "unknown": 1, "unsuitable": 2}
     results.sort(key=lambda r: (

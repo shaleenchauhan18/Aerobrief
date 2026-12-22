@@ -65,16 +65,32 @@ function stationCheck(role, briefing, aircraft, now, eta) {
   return { role, level, reasons: reasons.length ? reasons.map((reason) => reason.text) : [clear] };
 }
 
+/** The alternate finder has already judged this airport for its arrival time, so its answer is used as it is. */
+function alternateCheck({ status, reasons, cautions, conditions, basis, runway }) {
+  const notes = [...reasons, ...cautions].map((text) => `${text}.`);
+  if (status !== "suitable") notes.push("Choose another alternate.");
+  const clear = `${visibilityText(conditions?.visibility)} visibility ${basis === "forecast" ? "forecast" : "now"}, runway ${runway} usable.`;
+  return { role: "alternate", level: notes.length ? "caution" : "go", reasons: notes.length ? notes : [clear] };
+}
+
+/** Sample reports have fixed times, so a sample flight leaves when they were made. */
+function departureTime(stations, now) {
+  const times = Object.values(stations).filter(({ source, metar }) => source !== "live" && metar?.observed_at)
+    .map(({ metar }) => Date.parse(metar.observed_at));
+  return times.length ? Math.max(...times) : now.getTime();
+}
+
 /** Can the planned flight go, leaving now? Missing reports give "unknown", never "go". */
-export function flightCheck({ plan, aircraft, stations, now }) {
-  const start = now.getTime();
+export function flightCheck({ plan, aircraft, stations, now, alternate = null }) {
+  const start = departureTime(stations, now);
   const eta = start + plan.ete_minutes * 60000;
   const checks = [
     {
       role: "aircraft", level: plan.problems.length ? "stop" : "go",
       reasons: plan.problems.length ? plan.problems.map((text) => `${text}.`) : ["Weight, fuel and range are within limits."],
     },
-    ...Object.entries(stations).map(([role, briefing]) => stationCheck(role, briefing, aircraft, start, eta)),
+    ...Object.entries(stations).map(([role, briefing]) => (role === "alternate" && alternate
+      ? alternateCheck(alternate) : stationCheck(role, briefing, aircraft, start, eta))),
   ];
   return {
     level: worst(checks.map((check) => check.level)), checks, eta,
