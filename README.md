@@ -6,8 +6,6 @@ Live flight dispatch, METAR/TAF decoding and approach minima for 16 Indian airpo
 
 **Live demo:** [aerobrief-zh3d.onrender.com](https://aerobrief-zh3d.onrender.com). It runs on Render's free plan, so the first visit after a quiet spell can take a minute while the server wakes up.
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/shaleenchauhan18/Aerobrief)
-
 ![Overview with the go/no-go result, Delhi weather and forecast visibility](docs/screenshots/dashboard.png)
 
 ## The problem
@@ -194,8 +192,7 @@ The JavaScript tests need Node.js 22.7 or later.
 [`render.yaml`](render.yaml) describes a free web service with a health check at `/api/health`.
 
 1. Push this repository to GitHub.
-2. If this is a fork, replace `shaleenchauhan18/Aerobrief` in the button link at the top of this file with your own repository.
-3. Select the button, or choose **New > Blueprint** in Render and pick the repository.
+2. In Render, choose **New > Blueprint** and pick the repository.
 
 Render's free services sleep when idle, so the first visit after a quiet spell is slow.
 
