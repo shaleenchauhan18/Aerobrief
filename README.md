@@ -114,6 +114,8 @@ Forecasts count from now to one hour ahead at the departure, within an hour of a
 
 With an aircraft given, the alternate finder assumes the flight leaves now, flies to the destination and then diverts. Each airport is judged on the worst weather its TAF allows within an hour of reaching it, including `TEMPO` and `PROB` groups and both sides of a `BECMG` change. If the TAF does not cover that time, the current METAR is used and the result says so. Sample data is read at the time its reports were made.
 
+If the planner's alternate is left blank, it takes the highest-scoring suitable airport that the aircraft has the fuel and weight limits for, using the aircraft's own crosswind limit.
+
 ### Weather thresholds
 
 | Flight category | Visibility | Ceiling |
@@ -190,7 +192,7 @@ Each weather request has 4 seconds to connect, 8 seconds per read and 12 seconds
 - **ILS categories:** most are unconfirmed and marked `*`. `ils_verified` in [`airports.json`](backend/data/airports.json) records which ones are confirmed. Check AIP India.
 - **Aircraft figures:** typical planning values, not flight manual data.
 - **Fuel:** assumes still air and a direct route.
-- **Alternates:** arrival times assume still air and leaving now, and a TAF covers only the area around its airport. Leaving the planner's alternate blank picks the nearest airport without checking its weather.
+- **Alternates:** arrival times assume still air and leaving now, and a TAF covers only the area around its airport. If no airport within 250 NM is confirmed suitable, a blank alternate falls back to the nearest one with a long enough runway, whatever its weather.
 - **Goa:** Dabolim is `VOGO`. The former code `VAGO` also works.
 
 ## Data sources

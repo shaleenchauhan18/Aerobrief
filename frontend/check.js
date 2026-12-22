@@ -94,6 +94,6 @@ export function flightCheck({ plan, aircraft, stations, now, alternate = null })
   ];
   return {
     level: worst(checks.map((check) => check.level)), checks, eta,
-    sample: Object.values(stations).some(({ source }) => source !== "live"),
+    sample: [...Object.values(stations), ...(alternate ? [alternate] : [])].some(({ source }) => source !== "live"),
   };
 }

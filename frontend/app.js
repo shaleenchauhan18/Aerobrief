@@ -36,6 +36,10 @@ const VERDICTS = {
   stop: ["No-go", "bad", "At least one limit is broken. See the red points."],
   unknown: ["Can’t tell", "unknown", "A report needed for this decision is missing."],
 };
+const ALTERNATE_BASIS = {
+  requested: "", weather: ", best mix of distance and weather on arrival",
+  nearest: ", nearest with a suitable runway; none close by is confirmed to have good enough weather",
+};
 const CHECK_ICONS = { go: "M4 10.5l4 4L16 6", caution: "M10 4v8M10 15.5v.5", stop: "M5 5l10 10M15 5 5 15", unknown: "M4 10h12" };
 const ILS_TONE = { "CAT I": "good", "LVP Alert": "warn", "CAT II": "bad", "CAT III": "severe" };
 const FILL = { good: "#d3ff3c", info: "#3df2ee", bad: "#ff7567", severe: "#ff93ee" };
@@ -46,7 +50,7 @@ const FUEL_TONE = { trip: "good", contingency: "unknown", alternate: "info", fin
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  airports: [], aircraft: [], briefing: null, runway: null, plan: null, timeline: null, stations: {}, request: null, alternatesRequest: 0, checkRequest: 0,
+  airports: [], aircraft: [], briefing: null, runway: null, plan: null, timeline: null, stations: {}, request: null, alternatesRequest: 0, checkRequest: 0, planRequest: 0,
 };
 const rose = new WindRose($("windrose"));
 let network = null;
@@ -543,7 +547,7 @@ function parseAltitude(text) {
   return match[1] || value < 1000 ? value * 100 : value;
 }
 
-function renderPlan(plan) {
+function renderPlan(plan, fit) {
   const { block, ...fuel } = plan.fuel_kg;
   $("plan-verdict").textContent = plan.feasible ? "Within the aircraft's planning limits" : plan.problems.join(". ");
   $("plan-verdict").dataset.tone = plan.feasible ? "good" : "bad";
@@ -551,7 +555,7 @@ function renderPlan(plan) {
     fact("Route", `${plan.departure} to ${plan.destination}`, `Initial track ${degrees(plan.initial_track_true)} true`),
     fact("Distance", `${number(plan.distance_nm)} NM`, "Great circle"),
     fact("Time enroute", durationText(plan.ete_minutes)),
-    fact("Alternate", plan.alternate, `${number(plan.alternate_distance_nm)} NM${plan.alternate_auto_selected ? ", nearest with a suitable runway; weather not checked" : ""}`),
+    fact("Alternate", plan.alternate, `${number(plan.alternate_distance_nm)} NM${ALTERNATE_BASIS[plan.alternate_basis]}${plan.alternate_weather_source === "sample" ? " (sample weather)" : ""}`),
     fact("Take-off weight", `${number(plan.weights_kg.takeoff)} kg`, `Maximum ${number(plan.weights_kg.max_takeoff)} kg`),
     fact("Landing weight", `${number(plan.weights_kg.landing)} kg`, `Maximum ${number(plan.weights_kg.max_landing)} kg`),
   );
@@ -568,7 +572,7 @@ function renderPlan(plan) {
   $("plan-notes").replaceChildren(...plan.notes.map((text) => el("li", { text: `${text}.` })));
   $("plan-result").hidden = false;
   checkFlight();
-  drawRoute({ fit: true });
+  drawRoute({ fit });
 }
 
 async function submitPlan(event) {
@@ -580,10 +584,12 @@ function findAlternates() {
   $("alternates-form").requestSubmit();
 }
 
-async function calculatePlan() {
+/** With `background`, a failure keeps the current plan and the map does not move. */
+async function calculatePlan({ background = false } = {}) {
   const form = $("planner");
   const button = form.querySelector("button[type=submit]");
-  $("planner-error").hidden = true;
+  const request = ++state.planRequest;
+  if (!background) $("planner-error").hidden = true;
   button.disabled = true;
   try {
     const values = Object.fromEntries(new FormData(form));
@@ -591,7 +597,7 @@ async function calculatePlan() {
     const codes = [values.departure, values.destination, values.alternate].map((code) => code.trim());
     if (codes.some((code) => code && !/^[a-z]{4}$/i.test(code))) throw new Error("ICAO codes must be four letters, such as VIDP");
     if (values.payload === "") throw new Error("Enter a payload in kilograms");
-    state.plan = await api("/api/flight-plan", {
+    const plan = await api("/api/flight-plan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -601,10 +607,19 @@ async function calculatePlan() {
         alternate: values.alternate.trim() || null,
         altitude_ft: parseAltitude(values.altitude),
         payload_kg: Number(values.payload),
+        sample: $("sample-toggle").checked,
       }),
     });
-    renderPlan(state.plan);
+    if (request !== state.planRequest) return;
+    const moved = plan.alternate !== state.plan?.alternate;
+    state.plan = plan;
+    renderPlan(plan, !background || moved);
   } catch (error) {
+    if (request !== state.planRequest) return;
+    if (background) {
+      checkFlight();
+      return;
+    }
     clearPlan();
     $("planner-error").textContent = error.message;
     $("planner-error").hidden = false;
@@ -616,11 +631,12 @@ async function calculatePlan() {
 /** The alternate finder's verdict on the planned alternate, or null if it is too far away to be listed. */
 async function loadAlternate(plan, aircraft) {
   try {
-    const { alternates } = await fetchAlternates({
+    const { alternates, source } = await fetchAlternates({
       destination: plan.destination, departure: plan.departure, aircraft: aircraft.id,
       crosswind_limit_kt: aircraft.crosswind_limit_kt, altitude_ft: Math.round(plan.planned_altitude_ft),
     });
-    return alternates.find(({ icao }) => icao === plan.alternate) ?? null;
+    const found = alternates.find(({ icao }) => icao === plan.alternate);
+    return found ? { ...found, source } : null;
   } catch (error) {
     console.warn("Alternate check unavailable:", error.message);
     return null;
@@ -661,7 +677,7 @@ async function checkFlight() {
     const names = {
       aircraft: aircraft.name, departure: `Leaving ${stations.departure.airport.city}`,
       destination: `Arriving ${stations.destination.airport.city}, about ${dayTime(result.eta).slice(-5)} UTC`,
-      alternate: `Alternate ${stations.alternate.airport.city}`,
+      alternate: `Alternate ${stations.alternate.airport.city}${plan.alternate_auto_selected ? ", chosen for you" : ""}`,
     };
     const [label, tone, text] = VERDICTS[result.level];
     const basis = `${result.sample ? "Uses sample weather, not current conditions. " : ""}Training only. Assumes leaving now.`;
@@ -721,6 +737,7 @@ function printBrief(plan, now) {
 }
 
 function clearPlan() {
+  state.planRequest += 1;
   state.plan = null;
   $("plan-result").hidden = true;
   drawRoute();
@@ -891,7 +908,9 @@ function initViews() {
 function refresh() {
   loadBriefing();
   loadOverview();
-  if (state.plan) checkFlight();
+  // New weather can change which alternate is best.
+  if (state.plan?.alternate_auto_selected) calculatePlan({ background: true });
+  else if (state.plan) checkFlight();
 }
 
 async function start() {

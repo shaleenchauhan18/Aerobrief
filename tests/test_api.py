@@ -174,6 +174,45 @@ def test_alternates_fall_back_to_metars_without_forecasts(client, upstream):
     assert "No forecast" in item["cautions"][-1]
 
 
+def test_blank_alternate_uses_arrival_weather(client, upstream):
+    now = datetime.now(timezone.utc)
+    upstream.metar = httpx.Response(200, text="".join(
+        f"METAR {icao} {now:%d%H}00Z 27005KT CAVOK 20/10 Q1013\n" for icao in ("VAPO", "VAAH", "VOGO")
+    ))
+    near = plan(client).json()
+    assert near["alternate"] == "VAPO" and near["alternate_basis"] == "weather"
+    main.cache.clear()
+    upstream.taf = httpx.Response(200, text=network_taf("27008KT 0400 FG", "VAPO"))
+    foggy = plan(client).json()
+    assert foggy["alternate"] == "VOGO" and foggy["feasible"] and foggy["alternate_auto_selected"]
+    ranked = alternates(client, destination="VABB", departure="VIDP").json()["alternates"]
+    assert ranked[0]["icao"] == "VOGO"
+    chosen = plan(client, alternate="VAPO").json()
+    assert chosen["alternate"] == "VAPO" and chosen["alternate_basis"] == "requested"
+
+
+def test_blank_alternate_prefers_one_the_fuel_allows(client, upstream, monkeypatch):
+    upstream.metar = httpx.Response(200, text="METAR VAPO 220700Z 27005KT CAVOK 20/10 Q1013\n"
+                                              "METAR VAAH 220700Z 27005KT CAVOK 20/10 Q1013\n")
+    upstream.taf = httpx.Response(204)
+    original = main.plan_flight
+
+    def limited(preset, departure, destination, alternate, *rest):
+        result = original(preset, departure, destination, alternate, *rest)
+        return {**result, "feasible": alternate["icao"] != "VAPO"}
+
+    monkeypatch.setattr(main, "plan_flight", limited)
+    assert plan(client).json()["alternate"] == "VAAH"
+
+
+def test_blank_alternate_falls_back_to_nearest(client, upstream):
+    upstream.metar, upstream.taf = httpx.Response(204), httpx.Response(204)
+    body = plan(client).json()
+    assert body["alternate"] == "VAPO" and body["alternate_basis"] == "nearest"
+    assert plan(client, destination="VECC").json()["alternate_basis"] == "nearest"
+    assert plan(client, sample=True).json()["alternate_weather_source"] == "sample"
+
+
 def test_sample_alternates_use_sample_time(client):
     body = alternates(client, sample=True, departure="VABB").json()
     assert body["destination_arrival_at"][8:10] == "22"

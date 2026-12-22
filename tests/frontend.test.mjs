@@ -199,9 +199,11 @@ test("missing weather is never a go, and a poor alternate only asks for another"
 });
 
 test("the alternate finder's result is used when there is one", () => {
-  const finder = { status: "suitable", reasons: [], cautions: [], conditions: { visibility: { meters: 5000 } }, basis: "forecast", runway: "28" };
+  const finder = { source: "live", status: "suitable", reasons: [], cautions: [], conditions: { visibility: { meters: 5000 } }, basis: "forecast", runway: "28" };
   const missing = { metar: null, atmosphere: null };
   assert.equal(check({ alternate: missing, finder }).level, "go");
+  assert.equal(check({ finder }).sample, false);
+  assert.equal(check({ finder: { ...finder, source: "sample" } }).sample, true);
   const poor = check({ finder: { ...finder, status: "unsuitable", reasons: ["Visibility 400 m is below 1,500 m"] } });
   assert.equal(poor.levels, "go go go caution");
   assert.deepEqual(poor.checks[3].reasons, ["Visibility 400 m is below 1,500 m.", "Choose another alternate."]);

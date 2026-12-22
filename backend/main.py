@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from .cache import TTLCache
 from .calculations import (
-    AIRCRAFT, ALTERNATE_MINIMA, MAX_ALTERNATE_DISTANCE_NM, aircraft_presets, airport_distance_nm,
+    AIRCRAFT, ALTERNATE_MINIMA, MAX_ALTERNATE_DISTANCE_NM, Aircraft, aircraft_presets, airport_distance_nm,
     analyse_atmosphere, analyse_runways, leg_profile, nearest_alternate, plan_flight, rank_alternates,
 )
 from .metar_parser import DecodedMetar, DecodedTaf, decode_metar, decode_taf
@@ -78,9 +78,10 @@ class FlightPlanRequest(BaseModel):
     aircraft: Literal["C172", "A320", "B738"]
     departure: Icao
     destination: Icao
-    alternate: Icao | None = None
+    alternate: Icao | None = Field(None, description="Chosen from the weather on arrival if omitted")
     altitude_ft: int = Field(ge=1000, le=45000)
     payload_kg: float = Field(ge=0, le=100000)
+    sample: bool = Field(False, description="Choose the alternate from built-in sample data")
 
 
 class AlternatesRequest(BaseModel):
@@ -324,41 +325,18 @@ async def weather(
     return {**briefing, "cached": cached}
 
 
-@app.post("/api/flight-plan", tags=["planning"], summary="Distance, time and fuel estimate")
-async def flight_plan(request: FlightPlanRequest) -> dict:
-    preset = AIRCRAFT[request.aircraft]
-    departure = find_airport(request.departure)
-    destination = find_airport(request.destination)
-    if departure is destination:
-        raise HTTPException(422, "Departure and destination must be different airports")
-    if request.alternate:
-        alternate = find_airport(request.alternate)
-        if alternate is destination:
-            raise HTTPException(422, "The alternate must be different from the destination")
-    else:
-        alternate = nearest_alternate(destination, departure, AIRPORTS, preset)
-    highest = max(a["elevation_ft"] for a in (departure, destination, alternate))
-    if request.altitude_ft < highest + 1000:
-        raise HTTPException(422, f"Cruise altitude must be at least {highest + 1000:,} ft on this route")
-    result = plan_flight(
-        preset, departure, destination, alternate, request.altitude_ft, request.payload_kg
-    )
-    return {**result, "alternate_auto_selected": request.alternate is None}
-
-
-@app.post("/api/route/alternates", tags=["planning"], summary="Ranked alternates near a destination")
-async def route_alternates(request: AlternatesRequest) -> dict:
-    destination = find_airport(request.destination)
-    exclude = frozenset({find_airport(request.departure)["icao"]} if request.departure else ())
-    network = await network_weather(request.sample)
+async def find_alternates(
+    destination: dict, departure: dict | None, preset: Aircraft | None, altitude_ft: int | None,
+    crosswind_limit_kt: float, max_distance_nm: float, sample: bool,
+) -> tuple[list[dict], str, datetime | None]:
+    """Ranked alternates, the weather source, and the arrival time at the destination if an aircraft is given."""
+    network = await network_weather(sample)
     arrival, timing = None, {}
-    if request.aircraft:
-        preset = AIRCRAFT[request.aircraft]
-        altitude = request.altitude_ft or preset.default_altitude_ft
+    if preset:
+        altitude = altitude_ft or preset.default_altitude_ft
         forecasts, now = await network_forecasts(network)
         arrival = now
-        departure = find_airport(request.departure) if request.departure else destination
-        if departure is not destination:
+        if departure and departure is not destination:
             arrival += timedelta(hours=leg_profile(
                 preset, airport_distance_nm(departure, destination), altitude,
                 departure["elevation_ft"], destination["elevation_ft"],
@@ -373,13 +351,68 @@ async def route_alternates(request: AlternatesRequest) -> dict:
 
         timing = {"forecasts": forecasts, "now": now, "arrival_at": arrival_at}
     alternates = rank_alternates(
-        destination, AIRPORTS, network["reports"], request.crosswind_limit_kt,
-        AIRCRAFT[request.aircraft].min_runway_ft if request.aircraft else 0,
-        request.max_distance_nm, exclude, **timing,
+        destination, AIRPORTS, network["reports"], crosswind_limit_kt,
+        preset.min_runway_ft if preset else 0, max_distance_nm,
+        frozenset({departure["icao"]} if departure else ()), **timing,
+    )
+    return alternates, network["source"], arrival
+
+
+@app.post("/api/flight-plan", tags=["planning"], summary="Distance, time and fuel estimate")
+async def flight_plan(request: FlightPlanRequest) -> dict:
+    preset = AIRCRAFT[request.aircraft]
+    departure = find_airport(request.departure)
+    destination = find_airport(request.destination)
+    if departure is destination:
+        raise HTTPException(422, "Departure and destination must be different airports")
+
+    def minimum_altitude(alternate: dict) -> int:
+        return max(a["elevation_ft"] for a in (departure, destination, alternate)) + 1000
+
+    def plan(alternate: dict) -> dict:
+        return plan_flight(preset, departure, destination, alternate, request.altitude_ft, request.payload_kg)
+
+    source = None
+    if request.alternate:
+        basis, alternate = "requested", find_airport(request.alternate)
+        if alternate is destination:
+            raise HTTPException(422, "The alternate must be different from the destination")
+    else:
+        ranked, source, _ = await find_alternates(
+            destination, departure, preset, request.altitude_ft, preset.crosswind_limit_kt,
+            MAX_ALTERNATE_DISTANCE_NM, request.sample,
+        )
+        suitable = [
+            airport for airport in (AIRPORT_INDEX[a["icao"]] for a in ranked if a["status"] == "suitable")
+            if request.altitude_ft >= minimum_altitude(airport)
+        ]
+        # A farther airport can score best yet need more fuel than the aircraft can carry.
+        alternate = next((a for a in suitable if plan(a)["feasible"]), suitable[0] if suitable else None)
+        basis = "weather" if alternate else "nearest"
+        alternate = alternate or nearest_alternate(destination, departure, AIRPORTS, preset)
+    if request.altitude_ft < minimum_altitude(alternate):
+        raise HTTPException(
+            422, f"Cruise altitude must be at least {minimum_altitude(alternate):,} ft on this route"
+        )
+    return {
+        **plan(alternate),
+        "alternate_auto_selected": request.alternate is None,
+        "alternate_basis": basis,
+        "alternate_weather_source": source,
+    }
+
+
+@app.post("/api/route/alternates", tags=["planning"], summary="Ranked alternates near a destination")
+async def route_alternates(request: AlternatesRequest) -> dict:
+    destination = find_airport(request.destination)
+    alternates, source, arrival = await find_alternates(
+        destination, find_airport(request.departure) if request.departure else None,
+        AIRCRAFT[request.aircraft] if request.aircraft else None, request.altitude_ft,
+        request.crosswind_limit_kt, request.max_distance_nm, request.sample,
     )
     return {
         "destination": destination["icao"],
-        "source": network["source"],
+        "source": source,
         "destination_arrival_at": arrival,
         "crosswind_limit_kt": request.crosswind_limit_kt,
         "max_distance_nm": request.max_distance_nm,
