@@ -4,7 +4,9 @@ Live flight dispatch, METAR/TAF decoding and approach minima for 16 Indian airpo
 
 > **Training and study use only.** AeroBrief is not approved for operational flight planning.
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/YOUR-USERNAME/aerobrief)
+**Live demo:** [aerobrief-zh3d.onrender.com](https://aerobrief-zh3d.onrender.com). It runs on Render's free plan, so the first visit after a quiet spell can take a minute while the server wakes up.
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/shaleenchauhan18/Aerobrief)
 
 ![Overview with the go/no-go result, Delhi weather and forecast visibility](docs/screenshots/dashboard.png)
 
@@ -35,6 +37,17 @@ AeroBrief brings those answers together, shows how each was reached, and exports
 - **Dispatch brief:** printable PDF with the route, weather, runway wind, fuel and risk alerts.
 
 ![Exported one-page dispatch brief](docs/screenshots/dispatch-brief.png)
+
+## Screenshots
+
+| Page | Preview |
+|---|---|
+| **Flight plan:** route map, weights and fuel | ![Delhi to Mumbai route over satellite imagery, with the fuel breakdown](docs/screenshots/flight-plan.png) |
+| **Weather:** decoded METAR, atmosphere and risks | ![Decoded weather for Delhi with fog and icing risk](docs/screenshots/weather.png) |
+| **Forecast:** visibility and wind from the TAF | ![Forecast charts for Delhi with IFR and CAT I limits](docs/screenshots/forecast.png) |
+| **Runways:** compass and wind for every runway end | ![Runway compass and wind table for Delhi](docs/screenshots/runways.png) |
+| **Alternates:** ranked by distance and arrival weather | ![Ranked alternates near Mumbai](docs/screenshots/alternates.png) |
+| **Practice:** decisions with fixed weather | ![Practice scenario with three departure choices](docs/screenshots/practice.png) |
 
 ## Architecture
 
@@ -181,7 +194,7 @@ The JavaScript tests need Node.js 22.7 or later.
 [`render.yaml`](render.yaml) describes a free web service with a health check at `/api/health`.
 
 1. Push this repository to GitHub.
-2. Replace `YOUR-USERNAME/aerobrief` in the button link at the top of this file.
+2. If this is a fork, replace `shaleenchauhan18/Aerobrief` in the button link at the top of this file with your own repository.
 3. Select the button, or choose **New > Blueprint** in Render and pick the repository.
 
 Render's free services sleep when idle, so the first visit after a quiet spell is slow.
