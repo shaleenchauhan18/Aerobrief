@@ -10,7 +10,7 @@ from PIL import Image
 
 OUT = Path(__file__).resolve().parent.parent / "frontend" / "art"
 W, H = 1920, 1200
-HORIZON = 0.20
+HORIZON = 0.36
 VANISH = 0.40
 RNG = np.random.default_rng(11)
 

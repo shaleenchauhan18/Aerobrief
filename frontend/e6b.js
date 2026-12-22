@@ -89,9 +89,4 @@ export function initE6B(root) {
     form.addEventListener("submit", (event) => event.preventDefault());
     update();
   }
-  root.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !root.open) return;
-    root.open = false;
-    root.querySelector("summary").focus();
-  });
 }

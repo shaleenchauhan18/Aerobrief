@@ -9,6 +9,12 @@ import { degrees, shape, WindRose } from "./windrose.js";
 const REFRESH_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 30 * 1000;
 const CATEGORY_TONE = { VFR: "good", MVFR: "info", IFR: "bad", LIFR: "severe" };
+const CATEGORY_MEANING = {
+  VFR: "VFR means clear enough to fly by sight.",
+  MVFR: "MVFR means marginal: flying by sight is possible, with care.",
+  IFR: "IFR means low visibility or cloud, so pilots fly on instruments.",
+  LIFR: "LIFR means very low visibility or cloud. Landing may not be possible.",
+};
 const ILS_TONE = { "CAT I": "good", "LVP Alert": "warn", "CAT II": "bad", "CAT III": "severe" };
 const FILL = { good: "#d3ff3c", info: "#3df2ee", bad: "#ff7567", severe: "#ff93ee" };
 const RISK_TONE = { LOW: "good", MODERATE: "warn", HIGH: "bad", SEVERE: "severe", ACTIVE: "severe", UNKNOWN: "unknown" };
@@ -63,6 +69,8 @@ function headline(metar, analysis) {
 function renderSummary({ airport, metar, source, notices, runway_analysis: analysis }) {
   $("airport-name").replaceChildren(airport.city, " ", el("span", { text: airport.icao }));
   $("headline").textContent = headline(metar, analysis);
+  $("category-meaning").textContent = CATEGORY_MEANING[metar?.flight_category] ?? "";
+  for (const node of document.querySelectorAll("[data-airport]")) node.textContent = airport.city;
   const variation = airport.magnetic_variation;
   $("airport-meta").textContent = [
     airport.name, `elevation ${feet(airport.elevation_ft)}`,
@@ -158,7 +166,6 @@ function renderRunways() {
   fill.style.width = `${Math.min(100, (load ?? 0) * 100)}%`;
   label.textContent = load == null ? "Not known" : `${Math.round(load * 100)}% of ${aircraft.crosswind_limit_kt} kt`;
   $("crosswind-load").dataset.tone = load > 1 ? "bad" : "warn";
-  renderRunwayList();
   $("runway-table").tBodies[0].replaceChildren(...analysis.runways.map((runway) => {
     const button = el("button", { type: "button", className: "runway-button", text: runway.runway });
     button.setAttribute("aria-label", `Show runway ${runway.runway}`);
@@ -367,22 +374,6 @@ function renderOutlook(timeline) {
   }));
 }
 
-function renderRunwayList() {
-  const { runways } = state.briefing.runway_analysis;
-  const limit = currentAircraft().crosswind_limit_kt;
-  const ranked = [...runways].sort((a, b) => Number(b.best) - Number(a.best) || (b.headwind_kt ?? 0) - (a.headwind_kt ?? 0));
-  $("runway-list").replaceChildren(...ranked.slice(0, 4).map((runway) => {
-    const mark = shape("svg", { viewBox: "0 0 20 20", class: "icon", "aria-hidden": "true" });
-    const over = runway.max_crosswind_kt > limit;
-    mark.append(shape("path", { d: over ? "M5 5l10 10M15 5 5 15" : runway.best ? "M2 10.5l4 4L14 6M9 14l.5.5L18 6" : "M4 10.5l4 4L16 6" }));
-    const item = el("li", {}, mark,
-      el("span", { text: `${runway.runway}${runway.best ? ", best" : ""}` }, el("small", { text: runway.ils ? `${runway.ils}${runway.ils_verified ? "" : "*"}` : "No ILS listed" })),
-      el("span", { text: runway.max_crosswind_kt == null ? "–" : `${runway.max_crosswind_kt} kt` }, el("small", { text: "crosswind" })));
-    item.dataset.tone = over ? "bad" : runway.best ? "good" : "unknown";
-    return item;
-  }));
-}
-
 /** Coastline and a 5 degree grid, drawn locally so the map needs no tile service. */
 async function drawBaseMap(map) {
   map.attributionControl.addAttribution("Coastline: Natural Earth");
@@ -407,6 +398,7 @@ function buildMap() {
     scrollWheelZoom: false, minZoom: 4, maxZoom: 8, zoomSnap: 0.25,
     maxBounds: [[-5, 49], [43, 111]], maxBoundsViscosity: 1,
   });
+  map.setView([21, 79], 5);
   drawBaseMap(map);
   for (const airport of state.airports) {
     const left = airport.icao === "VABB" || airport.icao === "VOCI";
@@ -425,7 +417,7 @@ function buildMap() {
 }
 
 function showAllAirports() {
-  network?.map.fitBounds(state.airports.map((a) => [a.latitude, a.longitude]), { padding: [16, 16] });
+  if ($("map").offsetWidth) network?.map.fitBounds(state.airports.map((a) => [a.latitude, a.longitude]), { padding: [16, 16], animate: false });
 }
 
 function hoverCard(airport, station) {
@@ -509,7 +501,7 @@ function drawRoute({ fit = false } = {}) {
   layers.push(L.marker(middle, { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-plane", html: plane, iconSize: [30, 30] }) }));
   network.route = L.featureGroup(layers).addTo(network.map);
   for (const marker of Object.values(network.markers)) marker.bringToFront();
-  if (fit) network.map.fitBounds(network.route.getBounds(), { padding: [40, 40] });
+  if (fit && $("map").offsetWidth) network.map.fitBounds(network.route.getBounds(), { padding: [40, 40], animate: false });
 }
 
 function selectAirport(icao) {
@@ -603,6 +595,7 @@ async function exportBrief() {
     if (!state.plan) await calculatePlan();
     const plan = state.plan;
     if (!plan) {
+      openView("route");
       $("planner-error").scrollIntoView({ block: "center" });
       return;
     }
@@ -617,6 +610,7 @@ async function exportBrief() {
     renderBrief($("brief"), { ...context, alerts: dispatchAlerts(context) });
     printBrief(plan, context.now);
   } catch (error) {
+    openView("route");
     $("planner-error").textContent = `Could not prepare the brief: ${error.message}.`;
     $("planner-error").hidden = false;
     $("planner-error").scrollIntoView({ block: "center" });
@@ -648,7 +642,6 @@ function clearPlan() {
 function clearAlternates() {
   state.alternatesRequest += 1;
   $("alternates-result").hidden = true;
-  $("alternates-count").hidden = true;
   $("alternates-error").hidden = true;
 }
 
@@ -667,6 +660,7 @@ function alternateRow(item) {
       const fields = $("planner").elements;
       fields.destination.value = $("alternates-form").elements.destination.value.trim().toUpperCase();
       fields.alternate.value = item.icao;
+      openView("route");
       $("planner").requestSubmit();
     });
     result.append(use);
@@ -710,8 +704,6 @@ async function submitAlternates(event) {
     });
     if (request !== state.alternatesRequest) return;
     const count = body.alternates.filter((item) => item.status === "suitable").length;
-    $("alternates-count").replaceChildren(String(count), el("span", { className: "visually-hidden", text: " suitable" }));
-    $("alternates-count").hidden = false;
     $("alternates-summary").textContent = body.alternates.length
       ? `${count} of ${body.alternates.length} airports within ${body.max_distance_nm} NM of ${body.destination} are suitable, using ${body.source === "live" ? "live" : "sample"} weather${departure && departure.icao !== body.destination ? ` and leaving out departure ${departure.icao}` : ""}.`
       : `No airport in the dataset is within ${body.max_distance_nm} NM of ${body.destination}.`;
@@ -760,31 +752,45 @@ function showClock() {
   $("clock").textContent = `${new Date().toISOString().slice(11, 16)} UTC`;
 }
 
-/** Marks the section being read. */
-function trackSections() {
+/** Each section is a page of its own, chosen by the address hash so that links and the back button work. */
+function showView(name) {
+  const views = [...document.querySelectorAll(".view")];
+  const current = views.find((view) => view.id === name) ?? views[0];
+  for (const view of views) view.hidden = view !== current;
   const nav = document.querySelector(".topbar nav");
-  const links = [...nav.querySelectorAll("a")];
-  let shown = null;
-  const update = () => {
-    const line = innerHeight * 0.4;
-    const scroller = document.documentElement;
-    const atEnd = scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4;
-    const passed = links.filter((link) => document.querySelector(link.hash).getBoundingClientRect().top <= line);
-    const current = atEnd ? links.at(-1) : passed.at(-1) ?? links[0];
-    for (const link of links) {
-      if (link === current) link.setAttribute("aria-current", "true");
-      else link.removeAttribute("aria-current");
+  for (const link of nav.querySelectorAll("a")) {
+    if (link.hash !== `#${current.id}`) {
+      link.removeAttribute("aria-current");
+      continue;
     }
-    if (current !== shown) nav.scrollLeft = current.offsetLeft - 60;
-    shown = current;
-  };
-  let queued = false;
-  addEventListener("scroll", () => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => { queued = false; update(); });
-  }, { passive: true });
-  update();
+    link.setAttribute("aria-current", "page");
+    nav.scrollLeft = link.offsetLeft - 60;
+  }
+  // Neither the map nor the charts can measure themselves while hidden.
+  if (current.id === "route" && network) {
+    network.map.invalidateSize({ animate: false });
+    if (network.route) drawRoute({ fit: true });
+    else showAllAirports();
+  }
+  if (current.id === "forecast") drawTafCharts(state.timeline);
+}
+
+function openView(name) {
+  if (location.hash !== `#${name}`) history.pushState(null, "", `#${name}`);
+  showView(name);
+  scrollTo({ top: 0, behavior: "instant" });
+  $("main").focus({ preventScroll: true });
+}
+
+function initViews() {
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest?.("a[href^='#']");
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || !document.querySelector(`.view${link.hash}`)) return;
+    event.preventDefault();
+    openView(link.hash.slice(1));
+  });
+  addEventListener("popstate", () => { if (location.hash !== "#main") showView(location.hash.slice(1)); });
+  showView(location.hash.slice(1));
 }
 
 function refresh() {
@@ -796,7 +802,7 @@ async function start() {
   showTheme();
   showClock();
   setInterval(showClock, 5000);
-  trackSections();
+  initViews();
   $("theme-toggle").addEventListener("click", toggleTheme);
   try {
     const [dataset, aircraft] = await Promise.all([api("/api/airports"), api("/api/aircraft")]);
@@ -818,7 +824,6 @@ async function start() {
   buildMap();
   applyAircraftDefaults();
   initE6B($("e6b"));
-  document.addEventListener("click", (event) => { if (!$("e6b").contains(event.target)) $("e6b").open = false; });
 
   $("airport-select").addEventListener("change", loadBriefing);
   $("sample-toggle").addEventListener("change", () => {

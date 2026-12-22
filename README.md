@@ -1,12 +1,12 @@
 # AeroBrief
 
-Live flight dispatch, METAR/TAF decoding and approach minima for 15 Indian airports, in one page.
+Live flight dispatch, METAR/TAF decoding and approach minima for 15 Indian airports, with a page for each step.
 
 > **Training and study use only.** AeroBrief is not approved for operational flight planning.
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/YOUR-USERNAME/aerobrief)
 
-![Network status, Delhi weather, forecast visibility and the planned flight](docs/screenshots/dashboard.png)
+![Overview with Delhi weather, forecast visibility and the planned flight](docs/screenshots/dashboard.png)
 
 ## The problem
 
@@ -27,7 +27,7 @@ AeroBrief brings those answers together, shows how each was reached, and exports
 - **Fuel planner:** Cessna 172S, Airbus A320 and Boeing 737-800, with alternate and reserve fuel.
 - **Alternate finder:** airports within 250 NM ranked by distance and weather margin.
 - **Forecast charts:** 24 hours of visibility and wind, shaded below IFR and CAT I minima.
-- **E6B drawer:** top of descent, true airspeed and wind correction angle.
+- **Calculators:** top of descent, true airspeed and wind correction angle.
 - **Dispatch brief:** printable PDF with the route, weather, runway wind, fuel and risk alerts.
 
 ![Exported one-page dispatch brief](docs/screenshots/dispatch-brief.png)
@@ -39,7 +39,7 @@ flowchart LR
     subgraph Browser
         UI[app.js dashboard]
         VIS[Wind-rose, map and charts]
-        E6B[E6B drawer]
+        E6B[Calculators]
         BRIEF[Dispatch brief and print CSS]
     end
     subgraph Server[FastAPI server]

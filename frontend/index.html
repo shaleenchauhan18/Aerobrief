@@ -26,49 +26,21 @@
   <div class="backdrop" aria-hidden="true"></div>
   <div class="page">
     <header class="topbar glass">
-      <a class="brand" href="#overview" aria-label="AeroBrief, back to top"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 3c3.2 0 5 6 5 14v20l39 25v7L55 58l-1.5 21L67 88v5l-17-4-17 4v-5l13.5-9L45 58 6 69v-7l39-25V17c0-8 1.8-14 5-14z"/></svg><span>AeroBrief</span></a>
-      <nav class="well" aria-label="Sections">
+      <a class="brand" href="#overview" aria-label="AeroBrief overview"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 3c3.2 0 5 6 5 14v20l39 25v7L55 58l-1.5 21L67 88v5l-17-4-17 4v-5l13.5-9L45 58 6 69v-7l39-25V17c0-8 1.8-14 5-14z"/></svg><span>AeroBrief</span></a>
+      <nav class="well" aria-label="Pages">
         <a href="#overview">Overview</a>
         <a href="#weather">Weather</a>
-        <a href="#route">Route</a>
         <a href="#forecast">Forecast</a>
         <a href="#runways">Runways</a>
-        <a href="#alternates">Alternates<b id="alternates-count" class="count" hidden></b></a>
+        <a href="#route">Flight plan</a>
+        <a href="#alternates">Alternates</a>
+        <a href="#e6b">Calculators</a>
       </nav>
       <div class="controls">
         <time id="clock" class="clock" title="Coordinated Universal Time"></time>
         <label class="check"><input type="checkbox" id="sample-toggle" role="switch">Sample data</label>
         <button type="button" id="refresh" class="icon-button" aria-label="Refresh weather" title="Refresh weather"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 10a6.5 6.5 0 1 1-2-4.7M16.5 2.5v4h-4"/></svg></button>
         <button type="button" id="theme-toggle" class="icon-button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path class="solid" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
-        <details id="e6b" class="drawer">
-          <summary>E6B</summary>
-          <div class="drawer-body">
-      <form data-calculator="tod">
-        <h3>Top of descent</h3>
-        <label class="field">Cruise (ft)<input name="cruise" type="number" value="35000" step="100" required></label>
-        <label class="field">Target (ft)<input name="target" type="number" value="3000" step="100" required></label>
-        <label class="field">Ground speed (kt)<input name="groundSpeed" type="number" value="450" min="1" required></label>
-        <label class="field">Angle (°)<input name="angle" type="number" value="3" min="0.5" max="10" step="0.1" required></label>
-        <output></output>
-      </form>
-      <form data-calculator="tas">
-        <h3>True airspeed</h3>
-        <label class="field">IAS (kt)<input name="ias" type="number" value="280" min="1" required></label>
-        <label class="field">Pressure altitude (ft)<input name="altitude" type="number" value="35000" step="100" required></label>
-        <label class="field">OAT (°C, optional)<input name="oat" type="number" placeholder="ISA"></label>
-        <output></output>
-      </form>
-      <form data-calculator="wca">
-        <h3>Wind correction</h3>
-        <label class="field">Course (°)<input name="course" type="number" value="203" min="0" max="360" required></label>
-        <label class="field">TAS (kt)<input name="tas" type="number" value="450" min="1" required></label>
-        <label class="field">Wind from (°)<input name="windDirection" type="number" value="270" min="0" max="360" required></label>
-        <label class="field">Wind speed (kt)<input name="windSpeed" type="number" value="60" min="0" required></label>
-        <output></output>
-      </form>
-          <p class="footnote">IAS is treated as calibrated airspeed. Use the same north reference for course and wind.</p>
-        </div>
-        </details>
         <label class="airport-picker" for="airport-select"><span class="visually-hidden">Airport</span>
           <select id="airport-select"></select>
         </label>
@@ -78,50 +50,42 @@
     <main id="main" tabindex="-1">
       <ul id="notices" class="notices" hidden></ul>
 
-      <section class="overview" id="overview" aria-label="Overview">
-        <div class="panel network">
-          <h2>Network status</h2>
-          <p class="figure"><strong id="network-share">–</strong><span>of airports<br>VFR or MVFR</span></p>
-          <ol id="network-bar" class="segments" aria-hidden="true"></ol>
-          <ul id="network-counts" class="counts well"></ul>
-        </div>
-
+      <section class="view overview" id="overview">
+        <header class="view-head"><h1>Flight weather and planning</h1><p>Live conditions at 15 Indian airports. Choose an airport in the top bar, or start with this one.</p></header>
         <div class="panel airport">
-          <p class="chips"><span id="flight-category" class="chip-well">–</span><span id="ils-status" class="chip-well">–</span><span id="source" class="source">–</span></p>
-          <h1 id="airport-name">Loading weather</h1>
+          <p class="chips"><span id="flight-category" class="chip-well">–</span><span id="source" class="source">–</span></p>
+          <h2 id="airport-name">Loading weather</h2>
           <p id="headline" class="headline" aria-live="polite"></p>
+          <p id="category-meaning" class="meaning"></p>
           <div class="pair">
             <div class="well"><h3>Best runway</h3><p id="best-runway" class="runway-plate">–</p></div>
             <div class="well"><h3>Crosswind limit used</h3><p id="crosswind-load" class="load"><i></i><span>–</span></p></div>
           </div>
-          <button type="button" id="export-brief" class="button wide" disabled>Export Dispatch Brief</button>
+          <a class="button wide" href="#weather">See full weather</a>
         </div>
-
         <div class="panel outlook">
-          <div class="panel-head"><h2>Visibility</h2><p id="outlook-span" class="chip-well"></p></div>
+          <div class="panel-head"><h2>Visibility ahead</h2><p id="outlook-span" class="chip-well"></p></div>
           <p class="figure"><strong id="outlook-low">–</strong><span id="outlook-note"></span></p>
           <ol id="outlook-bars" class="capsules"></ol>
-          <div class="well by-runway">
-            <h3>By runway</h3>
-            <ul id="runway-list"></ul>
-          </div>
+          <a class="button wide" href="#forecast">See full forecast</a>
         </div>
-
         <div class="panel flight">
-          <div class="panel-head"><h2>This flight</h2><p id="flight-span" class="flight-span"></p></div>
+          <div class="panel-head"><h2>Your flight</h2><p id="flight-span" class="flight-span"></p></div>
           <div id="flight-cards" class="flight-cards"></div>
+          <div class="actions">
+            <a class="button" href="#route">Change this flight</a>
+            <button type="button" id="export-brief" class="button solid" disabled>Export Dispatch Brief</button>
+          </div>
         </div>
       </section>
 
-      <section class="weather" id="weather" aria-label="Weather">
-        <div class="panel compass">
-          <div class="panel-head"><h2>Runway wind</h2><p class="chip-well">Magnetic</p></div>
-          <div id="windrose"></div>
-        </div>
+      <section class="view weather" id="weather" hidden>
+        <header class="view-head"><h1>Weather in <span data-airport>the airport</span></h1><p>What the airport is reporting at the moment.</p></header>
         <div class="panel now">
-          <div class="panel-head"><h2>Current weather</h2><p id="airport-meta" class="muted"></p></div>
+          <div class="panel-head"><h2>Right now</h2><p class="chip-well" title="Instrument landing category needed in this weather">Landing aid needed: <span id="ils-status">–</span></p></div>
           <dl id="conditions" class="facts"></dl>
-          <pre id="raw-metar" class="raw">–</pre>
+          <details class="coded"><summary>Show the coded report</summary><pre id="raw-metar" class="raw">–</pre></details>
+          <p id="airport-meta" class="footnote"></p>
         </div>
         <div class="panel air">
           <h2>Atmosphere and risk</h2>
@@ -130,9 +94,44 @@
         </div>
       </section>
 
-      <section class="route" id="route" aria-label="Route and fuel">
+      <section class="view forecast" id="forecast" hidden>
+        <header class="view-head"><h1>Forecast for <span data-airport>the airport</span></h1><p>How visibility and wind are expected to change over the next 24 hours.</p></header>
+        <div class="panel trend" id="taf-trend">
+          <div class="panel-head"><h2>Next 24 hours</h2><ul id="taf-minima" class="minima"></ul></div>
+          <div class="chart" id="taf-visibility-chart-box"><canvas id="taf-visibility-chart" role="img" aria-label="Forecast visibility; values are in the table below"></canvas></div>
+          <div class="chart" id="taf-wind-chart-box"><canvas id="taf-wind-chart" role="img" aria-label="Forecast wind speed by hour, with peaks from gusts and temporary changes; values are in the table below"></canvas></div>
+          <p class="footnote">Shading includes temporary conditions, and the worse value while a change is under way.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Forecast periods</h2></div>
+          <div class="scroll"><table id="taf-table">
+        <thead><tr><th scope="col">Period (UTC)</th><th scope="col">Wind</th><th scope="col">Visibility</th><th scope="col">Weather and cloud</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+          <details class="coded"><summary>Show the coded report</summary><pre id="raw-taf" class="raw">–</pre></details>
+        </div>
+      </section>
+
+      <section class="view runways" id="runways" hidden>
+        <header class="view-head"><h1>Runways at <span data-airport>the airport</span></h1><p>Aircraft land into the wind, so the best runway has the most headwind and the least crosswind.</p></header>
+        <div class="panel compass">
+          <div class="panel-head"><h2>Runway wind</h2><p class="chip-well">Magnetic</p></div>
+          <div id="windrose"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>All runways</h2><p id="runway-basis" class="muted"></p></div>
+          <div class="scroll"><table id="runway-table">
+          <thead><tr><th scope="col">Runway</th><th scope="col">Head / tail</th><th scope="col">Crosswind</th><th scope="col">Length</th><th scope="col">ILS</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+          <p class="footnote">Select a runway to show it on the compass. Bars show crosswind against the aircraft limit. ILS categories marked * are unconfirmed; check AIP India.</p>
+        </div>
+      </section>
+
+      <section class="view route" id="route" hidden>
+        <header class="view-head"><h1>Plan a flight</h1><p>Choose an aircraft and two airports to see the route, flight time and fuel.</p></header>
         <div class="panel route-form">
-          <div class="panel-head"><h2>Plan the flight</h2></div>
+          <div class="panel-head"><h2>Flight details</h2></div>
           <form id="planner" novalidate>
           <label class="field wide" for="aircraft-select">Aircraft<select id="aircraft-select"></select></label>
           <label class="field">Departure<input name="departure" class="code" list="icao-list" maxlength="4" autocomplete="off" required></label>
@@ -171,41 +170,15 @@
         </div>
       </section>
 
-      <section class="forecast" id="forecast" aria-label="Forecast">
-        <div class="panel trend" id="taf-trend">
-          <div class="panel-head"><h2>Next 24 hours</h2><ul id="taf-minima" class="minima"></ul></div>
-          <div class="chart" id="taf-visibility-chart-box"><canvas id="taf-visibility-chart" role="img" aria-label="Forecast visibility; values are in the table below"></canvas></div>
-          <div class="chart" id="taf-wind-chart-box"><canvas id="taf-wind-chart" role="img" aria-label="Forecast wind speed by hour, with peaks from gusts and temporary changes; values are in the table below"></canvas></div>
-          <p class="footnote">Shading includes temporary conditions, and the worse value while a change is under way.</p>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><h2>Aerodrome forecast</h2></div>
-          <div class="scroll"><table id="taf-table">
-        <thead><tr><th scope="col">Period (UTC)</th><th scope="col">Wind</th><th scope="col">Visibility</th><th scope="col">Weather and cloud</th></tr></thead>
-        <tbody></tbody>
-      </table></div>
-          <pre id="raw-taf" class="raw">–</pre>
-        </div>
-      </section>
-
-      <section class="panel" id="runways" aria-label="Runways">
-        <div class="panel-head"><h2>Runways</h2><p id="runway-basis" class="muted"></p></div>
-        <div class="scroll"><table id="runway-table">
-          <thead><tr><th scope="col">Runway</th><th scope="col">Head / tail</th><th scope="col">Crosswind</th><th scope="col">Length</th><th scope="col">ILS</th></tr></thead>
-          <tbody></tbody>
-        </table></div>
-        <p class="footnote">Select a runway to show it on the compass. Bars show crosswind against the aircraft limit. ILS categories marked * are unconfirmed; check AIP India.</p>
-      </section>
-
-      <section class="alternates panel" id="alternates" aria-label="Alternates">
-        <div class="panel-head">
-          <h2>Alternates</h2>
-          <form id="alternates-form" novalidate>
+      <section class="view alternates" id="alternates" hidden>
+        <header class="view-head"><h1>Alternate airports</h1><p>Where the flight could divert if it cannot land at its destination.</p></header>
+        <div class="panel finder">
+          <div class="panel-head"><h2>Within reach of the destination</h2><form id="alternates-form" novalidate>
           <label class="field">Destination<input name="destination" class="code" list="icao-list" maxlength="4" autocomplete="off" required></label>
           <label class="field">Crosswind limit (kt)<input name="limit" type="number" min="1" max="60" step="1" required></label>
           <button class="button solid" type="submit">Find alternates</button>
         </form>
-        </div>
+          </div>
         <p id="alternates-error" class="error" role="alert" hidden></p>
       <div id="alternates-result" aria-live="polite" hidden>
         <p id="alternates-summary" class="lead"></p>
@@ -215,6 +188,41 @@
         </table></div>
         <p id="alternates-note" class="footnote"></p>
       </div>
+        </div>
+        <div class="panel network">
+          <h2>All airports now</h2>
+          <p class="figure"><strong id="network-share">–</strong><span>of airports have<br>good or fair weather</span></p>
+          <ol id="network-bar" class="segments" aria-hidden="true"></ol>
+          <ul id="network-counts" class="counts well"></ul>
+        </div>
+      </section>
+
+      <section class="view e6b" id="e6b" hidden>
+        <header class="view-head"><h1>Flight calculators</h1><p>Quick answers for descent, airspeed and wind, like a pilot’s E6B.</p></header>
+        <form class="panel" data-calculator="tod">
+        <h2>Top of descent</h2>
+        <label class="field">Cruise (ft)<input name="cruise" type="number" value="35000" step="100" required></label>
+        <label class="field">Target (ft)<input name="target" type="number" value="3000" step="100" required></label>
+        <label class="field">Ground speed (kt)<input name="groundSpeed" type="number" value="450" min="1" required></label>
+        <label class="field">Angle (°)<input name="angle" type="number" value="3" min="0.5" max="10" step="0.1" required></label>
+        <output></output>
+      </form>
+      <form class="panel" data-calculator="tas">
+        <h2>True airspeed</h2>
+        <label class="field">IAS (kt)<input name="ias" type="number" value="280" min="1" required></label>
+        <label class="field">Pressure altitude (ft)<input name="altitude" type="number" value="35000" step="100" required></label>
+        <label class="field">OAT (°C, optional)<input name="oat" type="number" placeholder="ISA"></label>
+        <output></output>
+      </form>
+      <form class="panel" data-calculator="wca">
+        <h2>Wind correction</h2>
+        <label class="field">Course (°)<input name="course" type="number" value="203" min="0" max="360" required></label>
+        <label class="field">TAS (kt)<input name="tas" type="number" value="450" min="1" required></label>
+        <label class="field">Wind from (°)<input name="windDirection" type="number" value="270" min="0" max="360" required></label>
+        <label class="field">Wind speed (kt)<input name="windSpeed" type="number" value="60" min="0" required></label>
+        <output></output>
+      </form>
+          <p class="footnote">IAS is treated as calibrated airspeed. Use the same north reference for course and wind.</p>
       </section>
     </main>
 
