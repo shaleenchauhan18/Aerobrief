@@ -149,6 +149,14 @@ button { font-family: inherit; }
 .checks .icon { stroke-width: 2; }
 .checks strong { font-weight: 400; font-size: 1.0625rem; }
 .checks p { color: var(--muted); line-height: 1.4; }
+.departures { display: grid; gap: 12px; margin-bottom: 22px; }
+.departures > p { margin: 0; max-width: none; }
+#flight-now { margin: 0 0 12px; }
+.hours { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.hours button { display: grid; justify-items: center; gap: 5px; min-width: 0; min-height: 56px; padding: 8px 0; border: 0; border-radius: 12px; background: var(--tone); color: #141416; font: 400 .75rem var(--sans); cursor: pointer; }
+.hours button:hover { filter: brightness(1.12); }
+.hours .icon { width: 16px; height: 16px; stroke-width: 2; }
+.hours [aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 2px; font-weight: 500; }
 .flight-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .stop { display: flex; flex-direction: column; align-items: start; min-height: 190px; padding: 20px; border: 0; color: inherit; font: inherit; text-align: left; }
 button.stop { cursor: pointer; transition: translate .2s; }
@@ -342,6 +350,7 @@ footer strong { color: var(--ink); font-weight: 400; }
   .stop { min-height: 0; }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .route-map { min-height: 470px; }
+  .hours { grid-auto-flow: row; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
   .verdict, .checks { grid-template-columns: minmax(0, 1fr); }
   .fuel-block { grid-template-columns: minmax(0, 1fr); }
   .fuel { grid-template-columns: repeat(2, minmax(0, 1fr)); }

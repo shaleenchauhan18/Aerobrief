@@ -218,6 +218,35 @@ def test_blank_alternate_falls_back_to_nearest(client, upstream):
     assert plan(client, sample=True).json()["alternate_weather_source"] == "sample"
 
 
+def test_departure_time_moves_the_arrival_weather(client, upstream):
+    now = datetime.now(timezone.utc)
+    clears, end = now + timedelta(hours=6), now + timedelta(hours=7)
+    upstream.metar = httpx.Response(200, text=f"METAR VIJP {now:%d%H%M}Z 27005KT CAVOK 20/10 Q1013\n")
+    upstream.taf = httpx.Response(200, text=network_taf(
+        f"27008KT 0400 FG BECMG {clears:%d%H}/{end:%d%H} 6000 NSW NSC"
+    ))
+    later = (now + timedelta(hours=10)).isoformat()
+    soon, after = (alternates(client, departure="VABB", departure_at=at).json() for at in (None, later))
+    assert find(soon, "VIJP")["status"] == "unsuitable" and find(after, "VIJP")["status"] == "suitable"
+    assert after["destination_arrival_at"] > soon["destination_arrival_at"]
+    leaving = {"departure": "VABB", "destination": "VIDP"}
+    assert plan(client, **leaving).json()["alternate_basis"] == "nearest"
+    body = plan(client, **leaving, departure_at=later).json()
+    assert body["alternate"] == "VIJP" and body["alternate_basis"] == "weather" and body["departure_at"]
+    past = plan(client, departure_at=(now - timedelta(hours=1)).isoformat()).json()
+    assert past["departure_at"] is None
+    assert plan(client, departure_at=(now + timedelta(days=3)).isoformat()).status_code == 422
+    assert plan(client, departure_at="2026-12-22T10:00:00").status_code == 422
+
+
+def test_forecast_stretches_carry_runways(client):
+    body = client.get("/api/weather/VIDP?sample=true").json()
+    first = body["forecast"][0]
+    assert first["states"][0]["visibility"]["meters"] == 200 and first["states"][0]["ils_status"] == "CAT III"
+    assert first["states"][0]["runway"]["best"]
+    assert all(a["to"] == b["from"] for a, b in zip(body["forecast"], body["forecast"][1:]))
+
+
 def test_sample_alternates_use_sample_time(client):
     body = alternates(client, sample=True, departure="VABB").json()
     assert body["destination_arrival_at"][8:10] == "22"

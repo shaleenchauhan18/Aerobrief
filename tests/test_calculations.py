@@ -190,6 +190,14 @@ def test_alternate_on_arrival(now, arrival, status, caution):
     assert caution is None or caution in result["cautions"]
 
 
+def test_a_distant_arrival_needs_a_forecast():
+    metar = decode_metar("METAR VIJP 220700Z 27005KT CAVOK 20/10 Q1013")
+    result = assess_on_arrival(
+        BY_ICAO["VIJP"], 100, metar, None, UTC_DAY, UTC_DAY + timedelta(hours=5), 38, 6500,
+    )
+    assert result["status"] == "unknown" and "too far ahead" in result["reasons"][0]
+
+
 def test_dataset():
     required = {"VIDP", "VABB", "VOBL", "VOMM", "VECC", "VOHS", "VAAH", "VIAR", "VIJP", "VILK",
                 "VOGO", "VOCI", "VOTV", "VAPO", "VIGR", "VEBS"}

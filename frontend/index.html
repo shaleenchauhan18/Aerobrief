@@ -61,6 +61,12 @@
             </div>
             <ul id="verdict-checks" class="checks"></ul>
           </div>
+          <div id="departures" class="departures" hidden>
+            <p id="leave-advice" class="lead" aria-live="polite"></p>
+            <div id="leave-hours" class="hours" role="group" aria-label="Departure time, Indian time"></div>
+            <p class="footnote">Indian time. Green is go, amber is caution, red is no-go and grey has no forecast. Choose an hour to check it, including its alternate.<span id="leave-end" hidden> Later hours are hidden because the forecasts do not reach them yet.</span></p>
+          </div>
+          <p id="flight-now" class="footnote" hidden>These cards show the weather now, not at your departure time.</p>
           <div id="flight-cards" class="flight-cards"></div>
           <div class="actions">
             <a class="button" href="#route">Change this flight</a>
@@ -145,6 +151,7 @@
           <label class="field">Destination<input name="destination" class="code" list="icao-list" maxlength="4" autocomplete="off" required></label>
           <label class="field">Alternate<input name="alternate" class="code" list="icao-list" maxlength="4" autocomplete="off" placeholder="Best"></label>
           <label class="field">Cruise (FL or ft)<input name="altitude" autocomplete="off" required></label>
+          <label class="field wide" for="departure-time">Leaving<select id="departure-time"><option value="">Now</option></select></label>
           <label class="field wide">Payload (kg)<input name="payload" type="number" min="0" step="10" required></label>
           <button class="button solid wide" type="submit">Calculate fuel</button>
           <datalist id="icao-list"></datalist>

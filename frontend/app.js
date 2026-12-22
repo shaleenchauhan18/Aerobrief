@@ -1,9 +1,9 @@
 import { dispatchAlerts, renderBrief } from "./brief.js";
 import { buildTafTimeline, drawTafCharts, FUEL_LABELS, visibilityBlocks } from "./charts.js";
-import { flightCheck } from "./check.js";
+import { departureAdvice, departureOutlook, flightCheck } from "./check.js";
 import { initE6B } from "./e6b.js";
 import {
-  dayTime, durationText, el, fact, feet, number, periodText, rvrText, skyText, visibilityText, windText,
+  dayTime, durationText, el, fact, feet, indiaTime, leaveText, number, periodText, rvrText, skyText, visibilityText, windText,
 } from "./format.js";
 import { degrees, shape, WindRose } from "./windrose.js";
 
@@ -31,10 +31,10 @@ const CATEGORY_MEANING = {
   LIFR: "LIFR means very low visibility or cloud. Landing may not be possible.",
 };
 const VERDICTS = {
-  go: ["Go", "good", "Nothing in the current weather or limits stands in the way."],
+  go: ["Go", "good", "Nothing in the weather or limits stands in the way."],
   caution: ["Go with caution", "warn", "The flight is possible, but look at the amber points first."],
   stop: ["No-go", "bad", "At least one limit is broken. See the red points."],
-  unknown: ["Can’t tell", "unknown", "A report needed for this decision is missing."],
+  unknown: ["Can’t tell", "unknown", "A report or forecast needed for this decision is missing."],
 };
 const ALTERNATE_BASIS = {
   requested: "", weather: ", best mix of distance and weather on arrival",
@@ -572,6 +572,7 @@ function renderPlan(plan, fit) {
   $("fuel-litres").textContent = `${number(plan.block_fuel_litres)} litres`;
   $("plan-notes").replaceChildren(...plan.notes.map((text) => el("li", { text: `${text}.` })));
   $("plan-result").hidden = false;
+  renderDepartureTimes();
   checkFlight();
   drawRoute({ fit });
 }
@@ -609,6 +610,7 @@ async function calculatePlan({ background = false } = {}) {
         altitude_ft: parseAltitude(values.altitude),
         payload_kg: Number(values.payload),
         sample: $("sample-toggle").checked,
+        departure_at: chosenDeparture(),
       }),
     });
     if (request !== state.planRequest) return;
@@ -634,7 +636,7 @@ async function loadAlternate(plan, aircraft) {
   try {
     const { alternates, source, delayed_since } = await fetchAlternates({
       destination: plan.destination, departure: plan.departure, aircraft: aircraft.id,
-      crosswind_limit_kt: aircraft.crosswind_limit_kt, altitude_ft: Math.round(plan.planned_altitude_ft),
+      crosswind_limit_kt: aircraft.crosswind_limit_kt, altitude_ft: Math.round(plan.planned_altitude_ft), departure_at: plan.departure_at,
     });
     const found = alternates.find(({ icao }) => icao === plan.alternate);
     return found ? { ...found, source, delayed_since } : null;
@@ -661,10 +663,79 @@ function showVerdict(tone, label, text, checks = []) {
   $("verdict-checks").replaceChildren(...checks);
 }
 
+const HOUR = 3600 * 1000;
+
+/** Sample reports have fixed times, so with them "now" is when they were made. */
+const weatherNow = () => ($("sample-toggle").checked && state.plan ? Date.parse(state.plan.weather_time) : Date.now());
+
+/** The chosen departure as an ISO time, or null for now. */
+const chosenDeparture = () => {
+  const { value } = $("departure-time");
+  return value ? new Date(Number(value)).toISOString() : null;
+};
+
+/** Offer now and the next 23 full hours. Returns true if the chosen time has passed and was reset to now. */
+function renderDepartureTimes() {
+  const select = $("departure-time");
+  const chosen = select.value;
+  const now = weatherNow();
+  const first = (Math.floor(now / HOUR) + 1) * HOUR;
+  const times = Array.from({ length: 23 }, (_, index) => first + index * HOUR);
+  select.replaceChildren(el("option", { value: "", text: "Now" }),
+    ...times.map((time) => el("option", { value: String(time), text: leaveText(time, now) })));
+  const kept = times.some((time) => String(time) === chosen);
+  select.value = kept ? chosen : "";
+  return Boolean(chosen) && !kept;
+}
+
+function setDeparture(value) {
+  $("departure-time").value = value;
+  calculatePlan();
+  findAlternates();
+}
+
+function checkIcon(level) {
+  const icon = shape("svg", { viewBox: "0 0 20 20", class: "icon", "aria-hidden": "true" });
+  icon.append(shape("path", { d: CHECK_ICONS[level] }));
+  return icon;
+}
+
+function renderDepartures(context, result) {
+  const now = weatherNow();
+  const options = [...$("departure-time").options];
+  const levels = departureOutlook({ ...context, delays: options.map(({ value }) => (value ? Number(value) - now : 0)) });
+  const hours = options.map(({ value, text }, index) => ({
+    value, text, level: levels[index], label: value ? `${indiaTime(Number(value))} IST` : "now",
+  }));
+  $("leave-advice").textContent = departureAdvice(hours);
+  const strip = $("leave-hours");
+  const hadFocus = strip.contains(document.activeElement);
+  // Hours after the last forecast only matter if one of them is chosen.
+  const chosen = hours.findIndex(({ value }) => value === $("departure-time").value);
+  const shownHours = hours.slice(0, Math.max(chosen, hours.findLastIndex(({ level }) => level !== "unknown"), 0) + 1);
+  $("leave-end").hidden = shownHours.length === hours.length;
+  strip.replaceChildren(...shownHours.map(({ value, text, level }) => {
+    const selected = value === $("departure-time").value;
+    // The chosen hour shows the full result, which also counts the alternate.
+    const shown = selected ? result.level : level;
+    const button = el("button", { type: "button", title: `${text}: ${VERDICTS[shown][0]}` },
+      checkIcon(shown), el("span", { text: value ? indiaTime(Number(value)) : "Now" }));
+    button.dataset.tone = VERDICTS[shown][1];
+    button.setAttribute("aria-pressed", String(selected));
+    button.setAttribute("aria-label", `Leave ${text}: ${VERDICTS[shown][0]}`);
+    button.addEventListener("click", () => setDeparture(value));
+    return button;
+  }));
+  if (hadFocus) strip.querySelector("[aria-pressed=true]")?.focus();
+  $("departures").hidden = false;
+}
+
 async function checkFlight() {
   const request = ++state.checkRequest;
   const { plan } = state;
+  $("flight-now").hidden = !plan?.departure_at;
   if (!plan) {
+    $("departures").hidden = true;
     showVerdict("unknown", "No flight yet", "Enter a valid flight to see whether it can go.");
     return;
   }
@@ -673,7 +744,10 @@ async function checkFlight() {
     const preset = state.aircraft.find((item) => item.id === plan.aircraft);
     const [context, alternate] = await Promise.all([loadFlight(plan), loadAlternate(plan, preset)]);
     if (request !== state.checkRequest) return;
-    const result = flightCheck({ ...context, alternate });
+    const now = weatherNow();
+    const delay = plan.departure_at ? Math.max(0, Date.parse(plan.departure_at) - now) : 0;
+    const result = flightCheck({ ...context, alternate, delay });
+    renderDepartures(context, result);
     const { stations, aircraft } = context;
     const names = {
       aircraft: aircraft.name, departure: `Leaving ${stations.departure.airport.city}`,
@@ -681,18 +755,18 @@ async function checkFlight() {
       alternate: `Alternate ${stations.alternate.airport.city}${plan.alternate_auto_selected ? ", chosen for you" : ""}`,
     };
     const [label, tone, text] = VERDICTS[result.level];
-    const basis = `${result.sample ? "Uses sample weather, not current conditions. " : ""}${result.delayed ? "The weather service is not responding, so this uses the last real reports. " : ""}Training only. Assumes leaving now.`;
+    const basis = `${result.sample ? "Uses sample weather, not current conditions. " : ""}${result.delayed ? "The weather service is not responding, so this uses the last real reports. " : ""}Training only. ${delay ? `Leaving ${leaveText(Date.parse(plan.departure_at), now).replace(/^To/, "to")}` : "Assumes leaving now"}.`;
     showVerdict(tone, label, `${text} ${basis}`, result.checks.map((check) => {
-      const icon = shape("svg", { viewBox: "0 0 20 20", class: "icon", "aria-hidden": "true" });
-      icon.append(shape("path", { d: CHECK_ICONS[check.level] }));
-      const badge = el("i", {}, icon);
+      const badge = el("i", {}, checkIcon(check.level));
       badge.dataset.tone = VERDICTS[check.level][1];
       return el("li", {}, badge, el("div", {},
         el("strong", { text: names[check.role] }), el("span", { className: "visually-hidden", text: ` (${VERDICTS[check.level][0]}): ` }),
         el("p", { text: check.reasons.join(" ") })));
     }));
   } catch (error) {
-    if (request === state.checkRequest) showVerdict("unknown", "Can’t tell", `The weather could not be loaded: ${error.message}.`);
+    if (request !== state.checkRequest) return;
+    $("departures").hidden = true;
+    showVerdict("unknown", "Can’t tell", `The weather could not be loaded: ${error.message}.`);
   }
 }
 
@@ -814,6 +888,7 @@ async function submitAlternates(event) {
     const body = await fetchAlternates({
       destination, crosswind_limit_kt: Number(limit), aircraft: $("aircraft-select").value,
       departure: departure?.icao ?? null, altitude_ft: altitude >= 1000 && altitude <= 45000 ? altitude : null,
+      departure_at: chosenDeparture(),
     });
     if (request !== state.alternatesRequest) return;
     const count = body.alternates.filter((item) => item.status === "suitable").length;
@@ -823,7 +898,7 @@ async function submitAlternates(event) {
     $("alternates-table").tBodies[0].replaceChildren(...body.alternates.map(alternateRow));
     $("alternates-table").hidden = !body.alternates.length;
     const { with_ils: ils, without_ils: other } = body.minima;
-    $("alternates-note").textContent = `Planning minima: ${number(ils.visibility_m)} m and ${ils.ceiling_ft} ft with ILS, ${number(other.visibility_m)} m and ${number(other.ceiling_ft)} ft without. Score is half distance, half weather margin. Each airport is judged on the worst weather forecast within an hour of reaching it, leaving now. * ILS unconfirmed.`;
+    $("alternates-note").textContent = `Planning minima: ${number(ils.visibility_m)} m and ${ils.ceiling_ft} ft with ILS, ${number(other.visibility_m)} m and ${number(other.ceiling_ft)} ft without. Score is half distance, half weather margin. Each airport is judged on the worst weather forecast within an hour of reaching it, leaving ${chosenDeparture() ? "at the time chosen in the flight plan" : "now"}. * ILS unconfirmed.`;
     $("alternates-result").hidden = false;
   } catch (error) {
     if (request !== state.alternatesRequest) return;
@@ -906,11 +981,13 @@ function initViews() {
   showView(location.hash.slice(1));
 }
 
-function refresh() {
+function refresh({ recalculate = false } = {}) {
+  const expired = renderDepartureTimes();
+  if (expired) findAlternates();
   loadBriefing();
   loadOverview();
   // New weather can change which alternate is best.
-  if (state.plan?.alternate_auto_selected) calculatePlan({ background: true });
+  if (state.plan && (recalculate || expired || state.plan.alternate_auto_selected)) calculatePlan({ background: true });
   else if (state.plan) checkFlight();
 }
 
@@ -943,18 +1020,23 @@ async function start() {
 
   $("airport-select").addEventListener("change", loadBriefing);
   $("sample-toggle").addEventListener("change", () => {
-    refresh();
+    $("departure-time").value = "";
+    refresh({ recalculate: true });
     findAlternates();
   });
   $("map-reset").addEventListener("click", showAllAirports);
   $("alternates-form").addEventListener("submit", submitAlternates);
   $("alternates-form").addEventListener("input", clearAlternates);
   $("planner").addEventListener("input", (event) => {
+    if (event.target.id === "departure-time") {
+      setDeparture(event.target.value);
+      return;
+    }
     if (event.target.name === "destination") $("alternates-form").elements.destination.value = event.target.value;
     if (["departure", "destination"].includes(event.target.name)) clearAlternates();
     clearPlan();
   });
-  $("refresh").addEventListener("click", refresh);
+  $("refresh").addEventListener("click", () => refresh());
   $("planner").addEventListener("submit", submitPlan);
   $("export-brief").addEventListener("click", exportBrief);
   $("export-brief").disabled = false;

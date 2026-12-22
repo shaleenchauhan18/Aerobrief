@@ -8,20 +8,17 @@ const SEVERITY = ["go", "caution", "unknown", "stop"];
 const worst = (levels) => SEVERITY[Math.max(0, ...levels.map((level) => SEVERITY.indexOf(level)))];
 
 /**
- * Judge one airport for the hours the flight uses it. The facts and limits come from the brief's alerts;
- * this decides what they mean for this aircraft at this time.
+ * What the brief's alerts mean for this aircraft in one set of conditions. The facts and limits come from
+ * the brief. `moment` is set when the conditions are forecast, and `window` when TAF periods matter too.
  */
-function stationCheck(role, briefing, aircraft, now, eta) {
-  const { metar, taf, runway_analysis: analysis } = briefing;
+function judge(briefing, aircraft, now, { moment = null, window = null } = {}) {
+  const { metar, runway_analysis: analysis } = briefing;
   const reasons = [];
-  const add = (level, text) => reasons.push({ level, text });
   const runway = analysis.runways.find((item) => item.best);
-  const departing = role === "departure";
-  const [from, to] = departing ? [now, now + HOUR] : role === "destination" ? [Math.max(now, eta - HOUR), eta + HOUR] : [eta, eta + 2 * HOUR];
-  const moment = departing ? "departure" : "arrival";
   const lowVisibilityRunway = !aircraft.piston && ["CAT II", "CAT III"].includes(runway?.ils);
 
   for (const alert of stationAlerts(briefing, aircraft, new Date(now))) {
+    const add = (level, text) => reasons.push({ level, text, code: alert.code });
     switch (alert.code) {
       case "no-metar": add("unknown", "No current weather report."); break;
       case "stale":
@@ -39,33 +36,80 @@ function stationCheck(role, briefing, aircraft, now, eta) {
         break;
       case "crosswind": add("stop", `Crosswind of ${runway.max_crosswind_kt} kt is over the ${aircraft.crosswind_limit_kt} kt limit.`); break;
       case "crosswind-near": add("caution", `Crosswind of ${runway.max_crosswind_kt} kt is close to the ${aircraft.crosswind_limit_kt} kt limit.`); break;
-      case "storm": add("stop", `${alert.weather} at the airport now.`); break;
-      case "convective": add("caution", "Storm clouds reported."); break;
+      case "storm": add("stop", moment ? `${alert.weather} forecast around ${moment}.` : `${alert.weather} at the airport now.`); break;
+      case "convective": add("caution", `Storm clouds ${moment ? "forecast" : "reported"}.`); break;
       case "fog": add("caution", "High risk of fog forming."); break;
       case "icing": add(aircraft.piston ? "stop" : "caution", "High risk of airframe icing."); break;
       case "icing-moderate": if (aircraft.piston) add("caution", "Some risk of airframe icing."); break;
       case "induction-icing": add("caution", "Risk of engine intake icing."); break;
       case "density": if (aircraft.piston) add("caution", "Thin air: expect a longer take-off run."); break;
       case "forecast":
-        if (alert.from < to && alert.to > from) {
-          add(lowVisibilityRunway ? "caution" : "stop", `Forecast to be below CAT I limits around ${moment}.`);
+        if (window && alert.from < window.to && alert.to > window.from) {
+          add(lowVisibilityRunway ? "caution" : "stop", `Forecast to be below CAT I limits around ${window.moment}.`);
         }
         break;
     }
   }
-  if (metar && (!metar.visibility || !metar.wind)) add("unknown", `${metar.visibility ? "Wind" : "Visibility"} is missing from the report.`);
+  if (metar && (!metar.visibility || !metar.wind)) {
+    reasons.push({ level: "unknown", code: "missing", text: `${metar.visibility ? "Wind" : "Visibility"} is missing from the ${moment ? "forecast" : "report"}.` });
+  }
+  return reasons;
+}
+
+/** Judge one airport for a flight leaving now, on its current report and the forecast for the hours it is used. */
+function stationCheck(role, briefing, aircraft, now, eta) {
+  const { metar, taf, runway_analysis: analysis } = briefing;
+  const departing = role === "departure";
+  const [from, to] = departing ? [now, now + HOUR] : role === "destination" ? [Math.max(now, eta - HOUR), eta + HOUR] : [eta, eta + 2 * HOUR];
+  const reasons = judge(briefing, aircraft, now, { window: { from, to, moment: departing ? "departure" : "arrival" } });
+  const add = (level, text) => reasons.push({ level, text });
+  const runway = analysis.runways.find((item) => item.best);
   const timeline = buildTafTimeline(taf, now);
   if (!departing && !timeline) add("caution", "No forecast for the arrival time.");
   else if (!departing && timeline.end < eta) add("caution", "The forecast ends before arrival.");
 
+  const clear = metar && runway ? `${visibilityText(metar.visibility)} visibility, crosswind ${runway.max_crosswind_kt ?? 0} kt on runway ${runway.runway}.` : "";
+  return summary(role, reasons, clear);
+}
+
+/** Judge one airport for a flight leaving later, on the worst weather its forecast allows around that time. */
+function forecastCheck(role, briefing, aircraft, now, departure, eta) {
+  const departing = role === "departure";
+  const at = departing ? departure : eta;
+  const [from, to] = [departing ? at : Math.max(now, at - HOUR), at + HOUR];
+  const forecast = (briefing.forecast ?? []).map((part) => ({ ...part, from: Date.parse(part.from), to: Date.parse(part.to) }));
+  if (!forecast.some((part) => part.from <= at && at <= part.to)) {
+    return summary(role, [{ level: "unknown", text: forecast.length ? "The forecast does not cover this time." : "No forecast for this airport." }]);
+  }
+  const states = forecast.filter((part) => part.from < to && part.to > from).flatMap((part) => part.states);
+  const found = new Map();
+  for (const state of states) {
+    const conditions = {
+      airport: briefing.airport, source: briefing.source, metar: state, taf: null, atmosphere: null,
+      runway_analysis: { runways: state.runway ? [state.runway] : [] },
+    };
+    for (const reason of judge(conditions, aircraft, now, { moment: departing ? "departure" : "arrival" })) {
+      const known = found.get(reason.code);
+      if (!known || SEVERITY.indexOf(reason.level) > SEVERITY.indexOf(known.level)) found.set(reason.code, reason);
+    }
+  }
+  const reasons = [...found.values()];
+  const poorNow = briefing.metar && judge(briefing, aircraft, now).some(({ level }) => level === "stop");
+  if (poorNow && from - now < 2 * HOUR && !reasons.some(({ level }) => level === "stop")) {
+    reasons.push({ level: "caution", text: "Outside limits now, but forecast to improve." });
+  }
+  const lowest = states.reduce((a, b) => ((b.visibility?.meters ?? Infinity) < (a.visibility?.meters ?? Infinity) ? b : a), states[0]);
+  return summary(role, reasons, `${visibilityText(lowest?.visibility)} visibility forecast, runway ${lowest?.runway?.runway ?? "–"} best.`);
+}
+
+function summary(role, reasons, clear = "") {
   let level = worst(reasons.map((reason) => reason.level));
   // Another alternate can be chosen, so a poor one never stops the flight by itself.
   if (role === "alternate" && ["stop", "unknown"].includes(level)) {
     level = "caution";
-    add("caution", "Choose another alternate.");
+    reasons.push({ level: "caution", text: "Choose another alternate." });
   }
   reasons.sort((a, b) => SEVERITY.indexOf(b.level) - SEVERITY.indexOf(a.level));
-  const clear = metar && runway ? `${visibilityText(metar.visibility)} visibility, crosswind ${runway.max_crosswind_kt ?? 0} kt on runway ${runway.runway}.` : "";
   return { role, level, reasons: reasons.length ? reasons.map((reason) => reason.text) : [clear] };
 }
 
@@ -84,17 +128,19 @@ function departureTime(stations, now) {
   return times.length ? Math.max(...times) : now.getTime();
 }
 
-/** Can the planned flight go, leaving now? Missing reports give "unknown", never "go". */
-export function flightCheck({ plan, aircraft, stations, now, alternate = null }) {
+/** Can the planned flight go, leaving `delay` milliseconds from now? Missing reports give "unknown", never "go". */
+export function flightCheck({ plan, aircraft, stations, now, alternate = null, delay = 0 }) {
   const start = departureTime(stations, now);
-  const eta = start + plan.ete_minutes * 60000;
+  const departure = start + delay;
+  const eta = departure + plan.ete_minutes * 60000;
   const checks = [
     {
       role: "aircraft", level: plan.problems.length ? "stop" : "go",
       reasons: plan.problems.length ? plan.problems.map((text) => `${text}.`) : ["Weight, fuel and range are within limits."],
     },
     ...Object.entries(stations).map(([role, briefing]) => (role === "alternate" && alternate
-      ? alternateCheck(alternate) : stationCheck(role, briefing, aircraft, start, eta))),
+      ? alternateCheck(alternate)
+      : delay ? forecastCheck(role, briefing, aircraft, start, departure, eta) : stationCheck(role, briefing, aircraft, start, eta))),
   ];
   const weather = [...Object.values(stations), ...(alternate ? [alternate] : [])];
   return {
@@ -102,4 +148,25 @@ export function flightCheck({ plan, aircraft, stations, now, alternate = null })
     sample: weather.some(({ source }) => source !== "live"),
     delayed: weather.some(({ delayed_since: since }) => Boolean(since)),
   };
+}
+
+/** The result for each possible departure. Alternates are left out: the best one changes with the time. */
+export function departureOutlook({ plan, aircraft, stations: { departure, destination }, now, delays }) {
+  return delays.map((delay) => flightCheck({ plan, aircraft, stations: { departure, destination }, now, delay }).level);
+}
+
+/** One plain sentence on when to leave. `hours` are { level, label } in time order, starting with now. */
+export function departureAdvice(hours) {
+  const best = ["go", "caution"].find((level) => hours.some((hour) => hour.level === level));
+  if (!best) {
+    return hours.some(({ level }) => level === "stop")
+      ? "No good time to leave in the hours the forecasts cover."
+      : "The forecasts do not cover these hours, so there is no best time to show.";
+  }
+  const first = hours.findIndex(({ level }) => level === best);
+  const length = hours.slice(first).findIndex(({ level }) => level !== best);
+  const end = length === -1 ? null : hours[first + length];
+  const until = end ? ` until ${end.level === "unknown" ? "the forecast ends at " : ""}${end.label}` : "";
+  const time = first ? `from ${hours[first].label}${until}` : end ? `now${until}` : "any hour shown";
+  return best === "go" ? `Best time to leave: ${time}.` : `No hour is fully clear. Possible with caution: ${time}.`;
 }

@@ -1,8 +1,9 @@
+import { leaveText } from "../frontend/format.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { dispatchAlerts } from "../frontend/brief.js";
-import { flightCheck } from "../frontend/check.js";
+import { departureAdvice, departureOutlook, flightCheck } from "../frontend/check.js";
 import { buildTafTimeline, hourlyWind, visibilityBlocks } from "../frontend/charts.js";
 import { topOfDescent, trueAirspeed, windCorrection } from "../frontend/e6b.js";
 
@@ -145,11 +146,11 @@ const alertsFor = (destination, plan = { problems: [] }) => dispatchAlerts({
 });
 
 const calm = { metar: { wind: { speed_kt: 5 } } };
-const check = ({ departure = {}, destination = {}, alternate = {}, plan = {}, aircraft = {}, finder = null } = {}) => {
+const check = ({ departure = {}, destination = {}, alternate = {}, plan = {}, aircraft = {}, finder = null, delay = 0 } = {}) => {
   const build = (icao, { metar = {}, ...changes }) =>
     station(icao, { ...changes, metar: metar && { ...calm.metar, ...metar } });
   const result = flightCheck({
-    plan: { problems: [], ete_minutes: 120, ...plan }, now: new Date(ms(7)), alternate: finder,
+    plan: { problems: [], ete_minutes: 120, ...plan }, now: new Date(ms(7)), alternate: finder, delay,
     aircraft: { crosswind_limit_kt: 20, piston: false, ...aircraft },
     stations: { departure: build("VIDP", departure), destination: build("VABB", destination), alternate: build("VAPO", alternate) },
   });
@@ -216,6 +217,65 @@ test("an old report is a caution, then unknown", () => {
   assert.equal(check({ departure: observed(4) }).level, "unknown");
   assert.equal(check({ departure: { delayed_since: new Date(ms(7)).toISOString() } }).delayed, true);
   assert.equal(check().delayed, false);
+});
+
+const HOUR_MS = 3600000;
+const forecastState = (changes = {}) => ({
+  wind: { speed_kt: 5 }, visibility: { meters: 6000 }, weather: [], clouds: [], ceiling_ft_agl: null,
+  flight_category: "VFR", ils_status: "CAT I", ...changes,
+  runway: { runway: "28", best: true, ils: "CAT I", max_crosswind_kt: 5, below_ils_capability: false, ...changes.runway },
+});
+const FOG = { visibility: { meters: 200 }, flight_category: "LIFR", ils_status: "CAT III", runway: { below_ils_capability: true } };
+const forecast = (...parts) => ({
+  forecast: parts.map(([from, to, ...states]) => ({ from: new Date(ms(from)).toISOString(), to: new Date(ms(to)).toISOString(), states: states.map(forecastState) })),
+});
+
+test("a later flight is judged on the forecast around that time", () => {
+  const clear = forecast([6, 30, {}]);
+  const clearing = forecast([6, 12, FOG], [12, 30, {}]);
+  const later = (hours, stations) => check({ finder: null, alternate: clear, departure: clear, destination: clear, ...stations, delay: hours * HOUR_MS });
+  assert.equal(later(3).levels, "go go go go");
+  assert.equal(later(3, { departure: clearing }).levels, "go stop go go");
+  assert.equal(later(5, { departure: clearing }).levels, "go go go go");
+  assert.equal(later(2, { destination: clearing }).levels, "go go stop go");
+  assert.equal(later(4, { destination: clearing }).levels, "go go go go");
+  assert.equal(later(4).eta, ms(13));
+  const windy = forecast([6, 30, {}, { runway: { max_crosswind_kt: 25 } }]);
+  assert.match(later(3, { departure: windy }).checks[1].reasons[0], /Crosswind of 25 kt/);
+});
+
+test("a later flight needs a forecast, but not a current report", () => {
+  const clear = forecast([6, 18, {}]);
+  const at = (hours, departure) => check({ departure, destination: clear, alternate: clear, delay: hours * HOUR_MS });
+  assert.equal(at(3, { ...clear, metar: null }).levels, "go go go go");
+  assert.equal(at(3, {}).checks[1].level, "unknown");
+  assert.equal(at(12, clear).checks[1].level, "unknown");
+  const storm = { metar: { weather: [{ descriptor: "TS", recent: false, description: "Thunderstorm" }] } };
+  assert.match(at(1, { ...clear, ...storm }).checks[1].reasons[0], /forecast to improve/);
+  assert.equal(at(3, { ...clear, ...storm }).checks[1].level, "go");
+});
+
+test("the outlook lists a result per hour and says when to leave", () => {
+  const clearing = station("VIDP", { ...forecast([6, 12, FOG], [12, 20, {}]), metar: { wind: { speed_kt: 5 } } });
+  const levels = departureOutlook({
+    plan: { problems: [], ete_minutes: 60 }, aircraft: { crosswind_limit_kt: 20 }, now: new Date(ms(7)),
+    stations: { departure: clearing, destination: station("VABB", { ...forecast([6, 20, {}]), metar: { wind: { speed_kt: 5 } } }) },
+    delays: [0, 2, 5, 15].map((hours) => hours * HOUR_MS),
+  });
+  assert.deepEqual(levels, ["go", "stop", "go", "unknown"]);
+  const say = (...items) => departureAdvice(items.map((level, index) => ({ level, label: `${index}:00` })));
+  assert.equal(say("go", "go", "stop"), "Best time to leave: now until 2:00.");
+  assert.equal(say("stop", "caution", "go", "go"), "Best time to leave: from 2:00.");
+  assert.equal(say("stop", "caution", "stop"), "No hour is fully clear. Possible with caution: from 1:00 until 2:00.");
+  assert.equal(say("go", "go", "unknown"), "Best time to leave: now until the forecast ends at 2:00.");
+  assert.equal(say("caution", "caution"), "No hour is fully clear. Possible with caution: any hour shown.");
+  assert.match(say("stop", "unknown"), /No good time/);
+  assert.match(say("unknown"), /do not cover/);
+});
+
+test("departure times show the Indian day", () => {
+  assert.equal(leaveText(Date.parse("2026-12-22T19:00:00Z"), Date.parse("2026-12-22T15:00:00Z")), "Tomorrow 00:30 IST (19:00 UTC)");
+  assert.equal(leaveText(Date.parse("2026-12-22T16:00:00Z"), Date.parse("2026-12-22T15:00:00Z")), "Today 21:30 IST (16:00 UTC)");
 });
 
 test("a sample flight leaves when its reports were made", () => {

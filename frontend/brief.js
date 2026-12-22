@@ -152,6 +152,7 @@ export function renderBrief(root, { plan, aircraft, stations, alerts, now }) {
     card("Route summary", el("dl", { className: "brief-facts" },
       fact("Aircraft", aircraft.name),
       fact("Distance", `${number(plan.distance_nm)} NM`, `Track ${degrees(plan.initial_track_true)} true`),
+      fact("Departure", plan.departure_at ? `${dayTime(plan.departure_at)} UTC` : "Now"),
       fact("Time enroute", durationText(plan.ete_minutes), "Still air"),
       fact("Cruise", feet(plan.planned_altitude_ft)),
       fact("Alternate", plan.alternate, `${number(plan.alternate_distance_nm)} NM from ${plan.destination}`),

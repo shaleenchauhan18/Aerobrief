@@ -59,3 +59,13 @@ export function periodText(period) {
 }
 
 export const durationText = (minutes) => `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+
+const india = (time, options) => new Date(time).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", ...options });
+export const indiaTime = (time) => india(time, { hour: "2-digit", minute: "2-digit" });
+
+/** A time in both zones, with the Indian day: "Tomorrow 06:30 IST (01:00 UTC)". */
+export function leaveText(time, now) {
+  const date = (value) => india(value, { day: "numeric", month: "short" });
+  const day = date(time) === date(now) ? "Today" : date(time) === date(now + 86400000) ? "Tomorrow" : date(time);
+  return `${day} ${indiaTime(time)} IST (${clock(time, { hour: "2-digit", minute: "2-digit" })} UTC)`;
+}

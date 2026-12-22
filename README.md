@@ -23,6 +23,7 @@ AeroBrief brings those answers together, shows how each was reached, and exports
 - **Atmosphere and risk:** pressure and density altitude, cloud base, radiation fog and icing.
 - **Route map:** great-circle route over satellite imagery, with airports coloured by flight category.
 - **Go/no-go check:** one result for the planned flight, with the reasons for the aircraft and each airport.
+- **Departure time:** leave now or at any of the next 23 full hours, with a go/no-go result for each hour and the best time to leave.
 - **Flight at a glance:** current weather at the departure, destination and alternate.
 - **Network status:** how many of the 16 airports are VFR, MVFR, IFR and LIFR now.
 - **Fuel planner:** Cessna 172S, Airbus A320 and Boeing 737-800, with alternate and reserve fuel.
@@ -99,7 +100,7 @@ True airspeed uses the compressible-flow equations with the ISA pressure at alti
 
 ### Go/no-go check
 
-The check assumes the flight leaves now and uses the worst result from the aircraft and its three airports.
+The check uses the chosen departure time, or now, and takes the worst result from the aircraft and its three airports.
 
 | Result | When |
 |---|---|
@@ -110,9 +111,13 @@ The check assumes the flight leaves now and uses the worst result from the aircr
 
 Forecasts count from now to one hour ahead at the departure, within an hour of arrival at the destination, and within an hour of reaching the alternate, which is judged by the alternate finder.
 
+### Leaving later
+
+A flight leaving now is judged on current METARs, plus any forecast below CAT I limits. A later flight is judged only on the TAFs: the worst state allowed, including `TEMPO` and `PROB`, from departure to an hour after it and within an hour of arrival. If a TAF does not cover the time, the result is "Can't tell". If the airport is outside limits now and the time is under 2 hours away, a good forecast is still a caution. Fog, icing and density altitude risks need a temperature, so they are assessed only when leaving now. The hourly strip leaves out the alternate, which is checked once an hour is chosen. Indian TAFs cover 9 or 30 hours, so later hours are not always available.
+
 ### Weather at arrival
 
-With an aircraft given, the alternate finder assumes the flight leaves now, flies to the destination and then diverts. Each airport is judged on the worst weather its TAF allows within an hour of reaching it, including `TEMPO` and `PROB` groups and both sides of a `BECMG` change. If the TAF does not cover that time, the current METAR is used and the result says so. Sample data is read at the time its reports were made.
+With an aircraft given, the alternate finder assumes the flight leaves at the chosen time, or now, flies to the destination and then diverts. Each airport is judged on the worst weather its TAF allows within an hour of reaching it, including `TEMPO` and `PROB` groups and both sides of a `BECMG` change. If the TAF does not cover that time, the current METAR is used and the result says so, or the airport counts as unknown if the arrival is more than 4 hours away. Sample data is read at the time its reports were made.
 
 If the planner's alternate is left blank, it takes the highest-scoring suitable airport that the aircraft has the fuel and weight limits for, using the aircraft's own crosswind limit.
 
@@ -193,7 +198,7 @@ Each weather request has 4 seconds to connect and 5 seconds per read, is tried t
 - **ILS categories:** most are unconfirmed and marked `*`. `ils_verified` in [`airports.json`](backend/data/airports.json) records which ones are confirmed. Check AIP India.
 - **Aircraft figures:** typical planning values, not flight manual data.
 - **Fuel:** assumes still air and a direct route.
-- **Alternates:** arrival times assume still air and leaving now, and a TAF covers only the area around its airport. If no airport within 250 NM is confirmed suitable, a blank alternate falls back to the nearest one with a long enough runway, whatever its weather.
+- **Alternates:** arrival times assume still air, and a TAF covers only the area around its airport. If no airport within 250 NM is confirmed suitable, a blank alternate falls back to the nearest one with a long enough runway, whatever its weather.
 - **Goa:** Dabolim is `VOGO`. The former code `VAGO` also works.
 
 ## Data sources

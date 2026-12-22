@@ -219,6 +219,17 @@ def expected_conditions(taf: DecodedTaf, start: datetime, end: datetime) -> list
     return results
 
 
+def forecast_segments(taf: DecodedTaf) -> list[tuple[datetime, datetime, list[ExpectedConditions]]]:
+    """Split a TAF where its groups start and end, with every state it allows in each stretch."""
+    if not (taf.valid_from and taf.valid_to):
+        return []
+    times = sorted({taf.valid_from, taf.valid_to} | {
+        time for period in taf.periods for time in (period.valid_from, period.valid_to)
+        if time and taf.valid_from < time < taf.valid_to
+    })
+    return [(start, end, expected_conditions(taf, start, end)) for start, end in zip(times, times[1:])]
+
+
 def _signed(value: str) -> int:
     return -int(value[1:]) if value.startswith("M") else int(value)
 

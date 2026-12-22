@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 from .metar_parser import (
     PRECIPITATION, Conditions, DecodedMetar, DecodedTaf, Wind, expected_conditions,
+    forecast_segments,
 )
 
 STANDARD_PRESSURE_HPA = 1013.25
@@ -15,6 +16,7 @@ CONTINGENCY_RATE = 0.05
 MAX_ALTERNATE_DISTANCE_NM = 250
 MAX_TAILWIND_KT = 10
 ARRIVAL_WINDOW = timedelta(hours=1)
+METAR_OUTLOOK = timedelta(hours=4)
 ALTERNATE_MINIMA = {
     True: {"visibility_m": 1500, "ceiling_ft": 400},
     False: {"visibility_m": 3000, "ceiling_ft": 1000},
@@ -171,6 +173,20 @@ def analyse_runways(runways: list[dict], wind: Wind | None, ils_status: str | No
         basis = f"Wind {'calm' if wind.calm else 'variable'}: chosen on ILS category and length only"
     best["best"] = True
     return {"runways": results, "best_runway": best["runway"], "basis": basis}
+
+
+def analyse_forecast(taf: DecodedTaf | None, runways: list[dict]) -> list[dict]:
+    """Each stretch of the TAF with the states it allows and the best runway in each."""
+    if taf is None:
+        return []
+    results = []
+    for start, end, states in forecast_segments(taf):
+        rows = []
+        for state in states:
+            analysis = analyse_runways(runways, state.wind, state.ils_status)["runways"]
+            rows.append({**state.model_dump(), "runway": next((row for row in analysis if row["best"]), None)})
+        results.append({"from": start, "to": end, "states": rows})
+    return results
 
 
 def pressure_altitude(elevation_ft: float, qnh_hpa: float) -> float:
@@ -410,6 +426,11 @@ def assess_on_arrival(
             taf, max(now, arrival - ARRIVAL_WINDOW, taf.valid_from), min(arrival + ARRIVAL_WINDOW, taf.valid_to)
         )
     if not states:
+        if current["conditions"] and arrival - now > METAR_OUTLOOK:
+            unknown = assess_alternate(airport, distance_nm, None, *limits)
+            if unknown["status"] == "unknown":
+                unknown["reasons"] = ["No forecast for the arrival time, and it is too far ahead to use the current METAR"]
+            return {**unknown, "arrival_at": arrival}
         if current["conditions"]:
             current["cautions"] = [*current["cautions"], "No forecast for the arrival time; using the current METAR"]
         else:

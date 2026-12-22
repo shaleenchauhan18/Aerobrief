@@ -12,12 +12,12 @@ import httpx
 from fastapi import FastAPI, HTTPException, Path, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from .cache import TTLCache
 from .calculations import (
     AIRCRAFT, ALTERNATE_MINIMA, MAX_ALTERNATE_DISTANCE_NM, Aircraft, aircraft_presets, airport_distance_nm,
-    analyse_atmosphere, analyse_runways, leg_profile, nearest_alternate, plan_flight, rank_alternates,
+    analyse_atmosphere, analyse_forecast, analyse_runways, leg_profile, nearest_alternate, plan_flight, rank_alternates,
 )
 from .metar_parser import DecodedMetar, DecodedTaf, decode_metar, decode_taf
 
@@ -34,6 +34,7 @@ cache = TTLCache()
 # The last answer for each product and station, kept for when the service fails. None means no report was issued.
 last_reports: dict[tuple[str, str], tuple[str | None, datetime]] = {}
 OLDEST_USABLE_METAR = timedelta(hours=3)
+LATEST_DEPARTURE = timedelta(hours=48)
 
 DATASET = json.loads((ROOT / "data" / "airports.json").read_text(encoding="utf-8"))
 SAMPLES = json.loads((ROOT / "data" / "samples.json").read_text(encoding="utf-8"))
@@ -86,6 +87,7 @@ class FlightPlanRequest(BaseModel):
     altitude_ft: int = Field(ge=1000, le=45000)
     payload_kg: float = Field(ge=0, le=100000)
     sample: bool = Field(False, description="Choose the alternate from built-in sample data")
+    departure_at: AwareDatetime | None = Field(None, description="Now if omitted or already past")
 
 
 class AlternatesRequest(BaseModel):
@@ -100,6 +102,7 @@ class AlternatesRequest(BaseModel):
     )
     max_distance_nm: float = Field(MAX_ALTERNATE_DISTANCE_NM, gt=0, le=MAX_ALTERNATE_DISTANCE_NM)
     sample: bool = False
+    departure_at: AwareDatetime | None = Field(None, description="Now if omitted or already past")
 
 
 @asynccontextmanager
@@ -219,6 +222,7 @@ def build_briefing(
         "runway_analysis": analyse_runways(
             airport["runways"], metar.wind if metar else None, metar.ils_status if metar else None
         ),
+        "forecast": analyse_forecast(taf, airport["runways"]),
         "atmosphere": analyse_atmosphere(metar, airport["elevation_ft"]) if metar else None,
     }
 
@@ -329,16 +333,27 @@ async def network_weather(sample: bool) -> dict:
     return network
 
 
-async def network_forecasts(network: dict) -> tuple[dict[str, DecodedTaf], datetime]:
-    """Forecasts to go with the network's METARs, and the time to treat as now.
+def weather_time(sample: bool) -> datetime:
+    """The time to treat as now. Sample reports have fixed times, so sample flights start when they were made."""
+    if sample:
+        return max(metar.observed_at for metar in sample_network()["reports"].values())
+    return datetime.now(timezone.utc)
 
-    Sample reports have fixed times, so they are read at the time they were made.
-    """
+
+def departure_delay(departure_at: datetime | None, sample: bool) -> timedelta:
+    delay = max(timedelta(0), departure_at - weather_time(sample)) if departure_at else timedelta(0)
+    if delay > LATEST_DEPARTURE:
+        raise HTTPException(422, "Departure must be within 48 hours")
+    return delay
+
+
+async def network_forecasts(network: dict) -> tuple[dict[str, DecodedTaf], datetime]:
+    """Forecasts to go with the network's METARs, and the time to treat as now."""
     if network["source"] == "sample":
         forecasts = decode_forecasts({icao: sample["taf"] for icao, sample in SAMPLES.items()})
-        return forecasts, max(metar.observed_at for metar in network["reports"].values())
+        return forecasts, weather_time(sample=True)
     forecasts, _ = await cache.get_or_load("forecasts", load_forecasts)
-    return forecasts, datetime.now(timezone.utc)
+    return forecasts, weather_time(sample=False)
 
 
 @app.get("/api/health", tags=["system"])
@@ -394,7 +409,7 @@ async def weather(
 
 async def find_alternates(
     destination: dict, departure: dict | None, preset: Aircraft | None, altitude_ft: int | None,
-    crosswind_limit_kt: float, max_distance_nm: float, sample: bool,
+    crosswind_limit_kt: float, max_distance_nm: float, sample: bool, delay: timedelta,
 ) -> tuple[list[dict], dict, datetime | None]:
     """Ranked alternates, the network weather used, and the arrival time at the destination if an aircraft is given."""
     network = await network_weather(sample)
@@ -406,7 +421,7 @@ async def find_alternates(
     if preset:
         altitude = altitude_ft or preset.default_altitude_ft
         forecasts, now = await network_forecasts(network)
-        arrival = now
+        arrival = now + delay
         if departure and departure is not destination:
             arrival += timedelta(hours=leg_profile(
                 preset, airport_distance_nm(departure, destination), altitude,
@@ -436,6 +451,8 @@ async def flight_plan(request: FlightPlanRequest) -> dict:
     destination = find_airport(request.destination)
     if departure is destination:
         raise HTTPException(422, "Departure and destination must be different airports")
+    now = weather_time(request.sample)
+    delay = departure_delay(request.departure_at, request.sample)
 
     def minimum_altitude(alternate: dict) -> int:
         return max(a["elevation_ft"] for a in (departure, destination, alternate)) + 1000
@@ -451,7 +468,7 @@ async def flight_plan(request: FlightPlanRequest) -> dict:
     else:
         ranked, network, _ = await find_alternates(
             destination, departure, preset, request.altitude_ft, preset.crosswind_limit_kt,
-            MAX_ALTERNATE_DISTANCE_NM, request.sample,
+            MAX_ALTERNATE_DISTANCE_NM, request.sample, delay,
         )
         source = network["source"]
         suitable = [
@@ -471,6 +488,8 @@ async def flight_plan(request: FlightPlanRequest) -> dict:
         "alternate_auto_selected": request.alternate is None,
         "alternate_basis": basis,
         "alternate_weather_source": source,
+        "weather_time": now,
+        "departure_at": request.departure_at if delay else None,
     }
 
 
@@ -481,6 +500,7 @@ async def route_alternates(request: AlternatesRequest) -> dict:
         destination, find_airport(request.departure) if request.departure else None,
         AIRCRAFT[request.aircraft] if request.aircraft else None, request.altitude_ft,
         request.crosswind_limit_kt, request.max_distance_nm, request.sample,
+        departure_delay(request.departure_at, request.sample),
     )
     return {
         "destination": destination["icao"],
