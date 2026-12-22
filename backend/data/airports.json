@@ -1,0 +1,689 @@
+{
+  "sources": {
+    "runways": "OurAirports (public domain), cross-checked with AviationWeather.gov",
+    "variation": "World Magnetic Model at 2026-12-22, degrees, east positive",
+    "ils": "ils_verified is true only where a published source confirms the category for that runway end; check AIP India before relying on it"
+  },
+  "airports": [
+    {
+      "icao": "VIDP",
+      "iata": "DEL",
+      "aliases": [],
+      "name": "Indira Gandhi Intl",
+      "city": "Delhi",
+      "latitude": 28.55563,
+      "longitude": 77.09519,
+      "elevation_ft": 777,
+      "magnetic_variation": 1.3,
+      "runways": [
+        {
+          "id": "09/27",
+          "length_ft": 9239,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "09",
+              "heading_true": 91.6,
+              "heading_magnetic": 90.3,
+              "ils": null,
+              "ils_verified": false
+            },
+            {
+              "ident": "27",
+              "heading_true": 271.6,
+              "heading_magnetic": 270.3,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        },
+        {
+          "id": "10/28",
+          "length_ft": 12510,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "10",
+              "heading_true": 104.7,
+              "heading_magnetic": 103.4,
+              "ils": "CAT I",
+              "ils_verified": false
+            },
+            {
+              "ident": "28",
+              "heading_true": 284.7,
+              "heading_magnetic": 283.4,
+              "ils": "CAT III",
+              "ils_verified": true
+            }
+          ]
+        },
+        {
+          "id": "11L/29R",
+          "length_ft": 13681,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "11L",
+              "heading_true": 103.7,
+              "heading_magnetic": 102.4,
+              "ils": "CAT I",
+              "ils_verified": false
+            },
+            {
+              "ident": "29R",
+              "heading_true": 283.7,
+              "heading_magnetic": 282.4,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        },
+        {
+          "id": "11R/29L",
+          "length_ft": 14534,
+          "width_ft": 197,
+          "ends": [
+            {
+              "ident": "11R",
+              "heading_true": 103.7,
+              "heading_magnetic": 102.4,
+              "ils": "CAT III",
+              "ils_verified": true
+            },
+            {
+              "ident": "29L",
+              "heading_true": 283.7,
+              "heading_magnetic": 282.4,
+              "ils": "CAT III",
+              "ils_verified": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VABB",
+      "iata": "BOM",
+      "aliases": [],
+      "name": "Chhatrapati Shivaji Maharaj Intl",
+      "city": "Mumbai",
+      "latitude": 19.0887,
+      "longitude": 72.8679,
+      "elevation_ft": 39,
+      "magnetic_variation": -0.0,
+      "runways": [
+        {
+          "id": "09/27",
+          "length_ft": 11511,
+          "width_ft": 197,
+          "ends": [
+            {
+              "ident": "09",
+              "heading_true": 89.1,
+              "heading_magnetic": 89.1,
+              "ils": "CAT I",
+              "ils_verified": false
+            },
+            {
+              "ident": "27",
+              "heading_true": 269.1,
+              "heading_magnetic": 269.1,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        },
+        {
+          "id": "14/32",
+          "length_ft": 9419,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "14",
+              "heading_true": 134.4,
+              "heading_magnetic": 134.4,
+              "ils": "CAT I",
+              "ils_verified": false
+            },
+            {
+              "ident": "32",
+              "heading_true": 314.4,
+              "heading_magnetic": 314.4,
+              "ils": null,
+              "ils_verified": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VOBL",
+      "iata": "BLR",
+      "aliases": [],
+      "name": "Kempegowda Intl",
+      "city": "Bengaluru",
+      "latitude": 13.1979,
+      "longitude": 77.7063,
+      "elevation_ft": 3000,
+      "magnetic_variation": -1.0,
+      "runways": [
+        {
+          "id": "09L/27R",
+          "length_ft": 13123,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "09L",
+              "heading_true": 90.5,
+              "heading_magnetic": 91.5,
+              "ils": "CAT I",
+              "ils_verified": false
+            },
+            {
+              "ident": "27R",
+              "heading_true": 270.5,
+              "heading_magnetic": 271.5,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        },
+        {
+          "id": "09R/27L",
+          "length_ft": 13123,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "09R",
+              "heading_true": 90.5,
+              "heading_magnetic": 91.5,
+              "ils": "CAT III",
+              "ils_verified": false
+            },
+            {
+              "ident": "27L",
+              "heading_true": 270.5,
+              "heading_magnetic": 271.5,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VOMM",
+      "iata": "MAA",
+      "aliases": [],
+      "name": "Chennai Intl",
+      "city": "Chennai",
+      "latitude": 12.99001,
+      "longitude": 80.1693,
+      "elevation_ft": 52,
+      "magnetic_variation": -1.1,
+      "runways": [
+        {
+          "id": "07/25",
+          "length_ft": 12011,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "07",
+              "heading_true": 68.7,
+              "heading_magnetic": 69.8,
+              "ils": "CAT I",
+              "ils_verified": false
+            },
+            {
+              "ident": "25",
+              "heading_true": 248.7,
+              "heading_magnetic": 249.8,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        },
+        {
+          "id": "12/30",
+          "length_ft": 9482,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "12",
+              "heading_true": 117.6,
+              "heading_magnetic": 118.7,
+              "ils": null,
+              "ils_verified": false
+            },
+            {
+              "ident": "30",
+              "heading_true": 297.6,
+              "heading_magnetic": 298.7,
+              "ils": null,
+              "ils_verified": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VECC",
+      "iata": "CCU",
+      "aliases": [],
+      "name": "Netaji Subhash Chandra Bose Intl",
+      "city": "Kolkata",
+      "latitude": 22.65401,
+      "longitude": 88.44765,
+      "elevation_ft": 16,
+      "magnetic_variation": -0.3,
+      "runways": [
+        {
+          "id": "01L/19R",
+          "length_ft": 9291,
+          "width_ft": 150,
+          "ends": [
+            {
+              "ident": "01L",
+              "heading_true": 6.1,
+              "heading_magnetic": 6.4,
+              "ils": "CAT I",
+              "ils_verified": false
+            },
+            {
+              "ident": "19R",
+              "heading_true": 186.1,
+              "heading_magnetic": 186.4,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        },
+        {
+          "id": "01R/19L",
+          "length_ft": 11919,
+          "width_ft": 150,
+          "ends": [
+            {
+              "ident": "01R",
+              "heading_true": 6.1,
+              "heading_magnetic": 6.4,
+              "ils": "CAT III",
+              "ils_verified": true
+            },
+            {
+              "ident": "19L",
+              "heading_true": 186.1,
+              "heading_magnetic": 186.4,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VOHS",
+      "iata": "HYD",
+      "aliases": [],
+      "name": "Rajiv Gandhi Intl",
+      "city": "Hyderabad",
+      "latitude": 17.23132,
+      "longitude": 78.42986,
+      "elevation_ft": 2024,
+      "magnetic_variation": -0.5,
+      "runways": [
+        {
+          "id": "09L/27R",
+          "length_ft": 12162,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "09L",
+              "heading_true": 89.2,
+              "heading_magnetic": 89.7,
+              "ils": "CAT I",
+              "ils_verified": false
+            },
+            {
+              "ident": "27R",
+              "heading_true": 269.2,
+              "heading_magnetic": 269.7,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        },
+        {
+          "id": "09R/27L",
+          "length_ft": 13976,
+          "width_ft": 197,
+          "ends": [
+            {
+              "ident": "09R",
+              "heading_true": 89.2,
+              "heading_magnetic": 89.7,
+              "ils": "CAT II",
+              "ils_verified": false
+            },
+            {
+              "ident": "27L",
+              "heading_true": 269.2,
+              "heading_magnetic": 269.7,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VAAH",
+      "iata": "AMD",
+      "aliases": [],
+      "name": "Sardar Vallabhbhai Patel Intl",
+      "city": "Ahmedabad",
+      "latitude": 23.0772,
+      "longitude": 72.6347,
+      "elevation_ft": 189,
+      "magnetic_variation": 0.7,
+      "runways": [
+        {
+          "id": "05/23",
+          "length_ft": 11499,
+          "width_ft": 150,
+          "ends": [
+            {
+              "ident": "05",
+              "heading_true": 44.5,
+              "heading_magnetic": 43.8,
+              "ils": null,
+              "ils_verified": false
+            },
+            {
+              "ident": "23",
+              "heading_true": 224.5,
+              "heading_magnetic": 223.8,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VIAR",
+      "iata": "ATQ",
+      "aliases": [],
+      "name": "Sri Guru Ram Dass Jee Intl",
+      "city": "Amritsar",
+      "latitude": 31.7096,
+      "longitude": 74.7973,
+      "elevation_ft": 756,
+      "magnetic_variation": 2.2,
+      "runways": [
+        {
+          "id": "16/34",
+          "length_ft": 12000,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "16",
+              "heading_true": 157.6,
+              "heading_magnetic": 155.4,
+              "ils": null,
+              "ils_verified": false
+            },
+            {
+              "ident": "34",
+              "heading_true": 337.6,
+              "heading_magnetic": 335.4,
+              "ils": "CAT III",
+              "ils_verified": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VIJP",
+      "iata": "JAI",
+      "aliases": [],
+      "name": "Jaipur Intl",
+      "city": "Jaipur",
+      "latitude": 26.8242,
+      "longitude": 75.8122,
+      "elevation_ft": 1263,
+      "magnetic_variation": 1.1,
+      "runways": [
+        {
+          "id": "09/27",
+          "length_ft": 11178,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "09",
+              "heading_true": 84.1,
+              "heading_magnetic": 83.0,
+              "ils": null,
+              "ils_verified": false
+            },
+            {
+              "ident": "27",
+              "heading_true": 264.1,
+              "heading_magnetic": 263.0,
+              "ils": "CAT III",
+              "ils_verified": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VILK",
+      "iata": "LKO",
+      "aliases": [],
+      "name": "Chaudhary Charan Singh Intl",
+      "city": "Lucknow",
+      "latitude": 26.7606,
+      "longitude": 80.8893,
+      "elevation_ft": 410,
+      "magnetic_variation": 0.7,
+      "runways": [
+        {
+          "id": "09/27",
+          "length_ft": 8996,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "09",
+              "heading_true": 89.1,
+              "heading_magnetic": 88.4,
+              "ils": null,
+              "ils_verified": false
+            },
+            {
+              "ident": "27",
+              "heading_true": 269.1,
+              "heading_magnetic": 268.4,
+              "ils": "CAT III",
+              "ils_verified": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VOGO",
+      "iata": "GOI",
+      "aliases": [
+        "VAGO"
+      ],
+      "name": "Dabolim",
+      "city": "Goa",
+      "latitude": 15.38006,
+      "longitude": 73.83333,
+      "elevation_ft": 150,
+      "magnetic_variation": -0.6,
+      "runways": [
+        {
+          "id": "08/26",
+          "length_ft": 11345,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "08",
+              "heading_true": 78.7,
+              "heading_magnetic": 79.3,
+              "ils": null,
+              "ils_verified": false
+            },
+            {
+              "ident": "26",
+              "heading_true": 258.7,
+              "heading_magnetic": 259.3,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VOCI",
+      "iata": "COK",
+      "aliases": [],
+      "name": "Cochin Intl",
+      "city": "Kochi",
+      "latitude": 10.15105,
+      "longitude": 76.40084,
+      "elevation_ft": 30,
+      "magnetic_variation": -1.5,
+      "runways": [
+        {
+          "id": "09/27",
+          "length_ft": 11155,
+          "width_ft": 148,
+          "ends": [
+            {
+              "ident": "09",
+              "heading_true": 87.7,
+              "heading_magnetic": 89.2,
+              "ils": null,
+              "ils_verified": false
+            },
+            {
+              "ident": "27",
+              "heading_true": 267.7,
+              "heading_magnetic": 269.2,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VOTV",
+      "iata": "TRV",
+      "aliases": [],
+      "name": "Thiruvananthapuram Intl",
+      "city": "Thiruvananthapuram",
+      "latitude": 8.48189,
+      "longitude": 76.92003,
+      "elevation_ft": 15,
+      "magnetic_variation": -1.7,
+      "runways": [
+        {
+          "id": "14/32",
+          "length_ft": 11148,
+          "width_ft": 150,
+          "ends": [
+            {
+              "ident": "14",
+              "heading_true": 136.0,
+              "heading_magnetic": 137.7,
+              "ils": null,
+              "ils_verified": false
+            },
+            {
+              "ident": "32",
+              "heading_true": 316.0,
+              "heading_magnetic": 317.7,
+              "ils": "CAT I",
+              "ils_verified": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VAPO",
+      "iata": "PNQ",
+      "aliases": [],
+      "name": "Pune / Lohegaon",
+      "city": "Pune",
+      "latitude": 18.5821,
+      "longitude": 73.9197,
+      "elevation_ft": 1942,
+      "magnetic_variation": -0.1,
+      "runways": [
+        {
+          "id": "10/28",
+          "length_ft": 8350,
+          "width_ft": 150,
+          "ends": [
+            {
+              "ident": "10",
+              "heading_true": 93.8,
+              "heading_magnetic": 93.9,
+              "ils": null,
+              "ils_verified": false
+            },
+            {
+              "ident": "28",
+              "heading_true": 273.8,
+              "heading_magnetic": 273.9,
+              "ils": null,
+              "ils_verified": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "icao": "VIGR",
+      "iata": "GWL",
+      "aliases": [],
+      "name": "Gwalior / Maharajpur",
+      "city": "Gwalior",
+      "latitude": 26.2933,
+      "longitude": 78.2278,
+      "elevation_ft": 617,
+      "magnetic_variation": 0.8,
+      "runways": [
+        {
+          "id": "06L/24R",
+          "length_ft": 9000,
+          "width_ft": 150,
+          "ends": [
+            {
+              "ident": "06L",
+              "heading_true": 60.5,
+              "heading_magnetic": 59.7,
+              "ils": null,
+              "ils_verified": false
+            },
+            {
+              "ident": "24R",
+              "heading_true": 240.5,
+              "heading_magnetic": 239.7,
+              "ils": null,
+              "ils_verified": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

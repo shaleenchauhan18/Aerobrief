@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Live flight dispatch, METAR/TAF decoder and approach minima for Indian airports.">
+  <title>AeroBrief: Live Flight Dispatch</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23143250'/%3E%3Cpath d='M16 5l4 22-4-4-4 4z' fill='white'/%3E%3C/svg%3E">
+  <script>
+    (() => {
+      let saved = null;
+      try { saved = localStorage.getItem("aerobrief-theme"); } catch {}
+      const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = saved || (dark ? "dark" : "light");
+    })();
+  </script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" integrity="sha384-G436+Z2nlA8+PNoeRvWdxKbvOf8E/y+lYxqht2iBwNHTQDV5CJr3+AGVj8fGZi5t" crossorigin="anonymous"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div>
+      <p class="brand">AeroBrief</p>
+      <p class="tagline">Live Flight Dispatch, METAR/TAF Decoder &amp; Approach Minima Engine</p>
+    </div>
+    <div class="controls">
+      <label class="field inline" for="airport-select">Airport
+        <select id="airport-select"></select>
+      </label>
+      <label class="check"><input type="checkbox" id="sample-toggle"> Sample data</label>
+      <button type="button" id="refresh" class="button">Refresh</button>
+      <button type="button" id="theme-toggle" class="button" aria-pressed="false">Dark</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="summary" aria-live="polite">
+      <div class="summary-title">
+        <h1 id="airport-name">Loading weather</h1>
+        <p id="airport-meta" class="muted"></p>
+      </div>
+      <dl class="verdicts">
+        <div><dt>Flight category</dt><dd id="flight-category">–</dd></div>
+        <div><dt>ILS status</dt><dd id="ils-status">–</dd></div>
+        <div><dt>Best runway</dt><dd id="best-runway">–</dd></div>
+        <div><dt>Data</dt><dd id="source">–</dd></div>
+      </dl>
+      <ul id="notices" class="notices" hidden></ul>
+    </section>
+
+    <div class="columns">
+      <div class="column">
+        <section class="panel">
+          <h2>Current conditions</h2>
+          <dl id="conditions" class="facts"></dl>
+          <h3>Raw METAR</h3>
+          <pre id="raw-metar" class="raw">–</pre>
+        </section>
+
+        <section class="panel">
+          <h2>Forecast</h2>
+          <div class="scroll"><table id="taf-table">
+            <thead><tr><th scope="col">Period (UTC)</th><th scope="col">Wind</th><th scope="col">Visibility</th><th scope="col">Weather and cloud</th></tr></thead>
+            <tbody></tbody>
+          </table></div>
+          <h3>Raw TAF</h3>
+          <pre id="raw-taf" class="raw">–</pre>
+        </section>
+
+        <section class="panel">
+          <h2>Network</h2>
+          <div id="map" role="region" aria-label="Map of airports by flight category"></div>
+          <ul class="legend" aria-label="Flight category key">
+            <li><i data-category="VFR"></i>VFR</li><li><i data-category="MVFR"></i>MVFR</li>
+            <li><i data-category="IFR"></i>IFR</li><li><i data-category="LIFR"></i>LIFR</li>
+            <li><i></i>No report</li>
+          </ul>
+        </section>
+
+        <section class="panel">
+          <h2>Fuel planner</h2>
+          <form id="planner" novalidate>
+            <label class="field">Departure<input name="departure" list="icao-list" maxlength="4" autocomplete="off" required></label>
+            <label class="field">Destination<input name="destination" list="icao-list" maxlength="4" autocomplete="off" required></label>
+            <label class="field">Alternate<input name="alternate" list="icao-list" maxlength="4" autocomplete="off" placeholder="Nearest"></label>
+            <label class="field">Cruise (FL or ft)<input name="altitude" autocomplete="off" required></label>
+            <label class="field">Payload (kg)<input name="payload" type="number" min="0" step="10" required></label>
+            <button class="button primary" type="submit">Calculate fuel</button>
+            <datalist id="icao-list"></datalist>
+          </form>
+          <p id="planner-error" class="error" role="alert" hidden></p>
+          <div id="plan-result" hidden>
+            <p id="plan-verdict" class="verdict"></p>
+            <dl id="plan-facts" class="facts"></dl>
+            <table id="fuel-table">
+              <thead><tr><th scope="col">Fuel</th><th scope="col">kg</th></tr></thead>
+              <tbody></tbody><tfoot></tfoot>
+            </table>
+            <div class="chart" id="fuel-chart-box"><canvas id="fuel-chart" role="img" aria-label="Fuel by purpose; values are in the table above"></canvas></div>
+            <ul id="plan-notes" class="footnote"></ul>
+          </div>
+        </section>
+      </div>
+
+      <div class="column">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Runway wind</h2>
+            <label class="field inline" for="aircraft-select">Aircraft
+              <select id="aircraft-select"></select>
+            </label>
+          </div>
+          <div id="windrose"></div>
+          <p id="runway-basis" class="muted"></p>
+          <div class="scroll"><table id="runway-table">
+            <thead><tr><th scope="col">Runway</th><th scope="col">Head / tail</th><th scope="col">Crosswind</th><th scope="col">Length</th><th scope="col">ILS</th></tr></thead>
+            <tbody></tbody>
+          </table></div>
+          <p class="footnote">Select a runway to draw it. ILS categories marked * are unconfirmed; check AIP India.</p>
+          <div class="chart" id="wind-chart-box"><canvas id="wind-chart" role="img" aria-label="Headwind and crosswind by runway; values are in the table above"></canvas></div>
+        </section>
+
+        <section class="panel">
+          <h2>Atmosphere and risk</h2>
+          <dl id="atmosphere" class="facts"></dl>
+          <ul id="risks" class="risks"></ul>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <strong>Training and study use only. Not for operational flight planning.</strong>
+    Weather: AviationWeather.gov. Runways: OurAirports. Aircraft figures are typical planning values.
+    <a href="/docs">API documentation</a>
+  </footer>
+</body>
+</html>
