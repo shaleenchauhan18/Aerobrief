@@ -13,15 +13,6 @@ const point = (degrees, radius) => {
   return [CENTRE + radius * Math.sin(angle), CENTRE - radius * Math.cos(angle)];
 };
 
-/** Circular arc between two bearings, measured clockwise from the top. */
-export function arcPath(cx, cy, radius, from, to) {
-  const at = (bearing) => {
-    const angle = (bearing * Math.PI) / 180;
-    return `${(cx + radius * Math.sin(angle)).toFixed(2)} ${(cy - radius * Math.cos(angle)).toFixed(2)}`;
-  };
-  return `M${at(from)}A${radius} ${radius} 0 ${to - from > 180 ? 1 : 0} 1 ${at(to)}`;
-}
-
 export const degrees = (value) => String(Math.round(value) % 360 || 360).padStart(3, "0") + "°";
 
 export class WindRose {

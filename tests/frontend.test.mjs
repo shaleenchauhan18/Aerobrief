@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { dispatchAlerts } from "../frontend/brief.js";
-import { buildTafTimeline, hourlyWind } from "../frontend/charts.js";
+import { buildTafTimeline, hourlyWind, visibilityBlocks } from "../frontend/charts.js";
 import { topOfDescent, trueAirspeed, windCorrection } from "../frontend/e6b.js";
 
 const at = (hour) => new Date(Date.UTC(2026, 11, 22, hour)).toISOString();
@@ -67,6 +67,16 @@ test("hourly wind keeps the prevailing speed apart from gust and temporary peaks
   assert.deepEqual([6, 9, 10, 11].map((h) => hours[h - 6].peak), [18, 5, 25, 5]);
   const silent = hourlyWind(buildTafTimeline(taf([group("BASE", 6, 36, visibility(6000))]), ms(6)));
   assert.deepEqual([silent[0].speed, silent[0].peak], [null, null]);
+});
+
+test("visibility blocks take the worst value and cover short forecasts", () => {
+  const long = visibilityBlocks(buildTafTimeline(taf([
+    group("BASE", 6, 36, visibility(6000)), group("TEMPO", 10, 11, visibility(400)),
+  ]), ms(6)));
+  assert.deepEqual(long.map((block) => block.meters), [6000, 400, 6000, 6000, 6000, 6000, 6000, 6000]);
+  assert.equal(long[1].from, ms(9));
+  const short = buildTafTimeline(taf([group("BASE", 6, 11, wind(5))], 6, 11), ms(6));
+  assert.deepEqual(visibilityBlocks(short).map((block) => block.meters), [null, null, null, null, null]);
 });
 
 test("FM replaces conditions at once, and thresholds are exclusive", () => {

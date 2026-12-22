@@ -105,6 +105,17 @@ export function hourlyWind({ start, end, points }) {
   return hours;
 }
 
+/** The worst visibility in each of up to eight equal blocks, including temporary changes. */
+export function visibilityBlocks({ start, end, points }) {
+  const step = Math.ceil((end - start) / HOUR / 8) * HOUR;
+  const blocks = [];
+  for (let from = start; from < end; from += step) {
+    const inside = points.filter((point) => point.time >= from && point.time < Math.min(from + step, end));
+    blocks.push({ from, meters: lowest(...inside.flatMap(({ prevailing, temporary }) => [prevailing.visibility, temporary?.visibility])) });
+  }
+  return blocks;
+}
+
 function draw(id, config) {
   const box = document.getElementById(`${id}-box`);
   box.hidden = !window.Chart || !config;
@@ -123,11 +134,11 @@ function baseOptions(title, unit, legend) {
     animation: still ? false : { duration: 300 },
     interaction: { mode: "index", axis: "y", intersect: false },
     plugins: {
-      title: { display: true, text: title, align: "start", color: token("--ink"), font: { ...font, size: 13, weight: 500 }, padding: { bottom: 4 } },
+      title: { display: true, text: title, align: "start", color: token("--ink"), font: { ...font, size: 15, weight: 400 }, padding: { bottom: 4 } },
       legend: { display: legend, position: "top", align: "start", labels: { color: muted, font, boxWidth: 10, boxHeight: 10 } },
       tooltip: {
         backgroundColor: token("--pop"), titleColor: token("--ink"), bodyColor: token("--ink"), borderColor: token("--edge"), borderWidth: 1,
-        padding: 12, cornerRadius: 10, boxPadding: 6, usePointStyle: true, titleFont: { ...font, weight: 500 }, bodyFont: font,
+        padding: 12, cornerRadius: 14, boxPadding: 6, usePointStyle: true, titleFont: { ...font, weight: 500 }, bodyFont: font,
         callbacks: { label: (item) => `${item.dataset.label}: ${item.formattedValue} ${unit}` },
       },
     },
@@ -151,7 +162,7 @@ function series(points, pick) {
 
 function line(label, data, color, dashed = false) {
   return {
-    label, data, borderColor: color, backgroundColor: color, borderWidth: 2, borderDash: dashed ? [5, 4] : [],
+    label, data, borderColor: color, backgroundColor: color, borderWidth: 2.5, borderDash: dashed ? [5, 4] : [],
     stepped: "before", pointRadius: 0, pointHoverRadius: 4, pointHitRadius: 10, spanGaps: false,
   };
 }
@@ -256,7 +267,7 @@ export function drawTafCharts(timeline) {
   const hasWind = hours.some((hour) => hour.peak != null);
   const bars = (label, pick, color, order) => ({
     label, order, grouped: false, data: hours.map((hour) => ({ x: hour.from + HOUR / 2, y: pick(hour) })),
-    backgroundColor: color, borderRadius: { topLeft: 3, topRight: 3 }, barPercentage: 0.55, categoryPercentage: 1, pointStyle: "rectRounded",
+    backgroundColor: color, borderRadius: 99, borderSkipped: false, barPercentage: 0.62, categoryPercentage: 1, pointStyle: "rectRounded",
   });
   const options = hasWind && trendOptions("Wind by hour (kt)", "kt", timeline, { suggestedMax: 20 });
   if (options) {
@@ -270,7 +281,7 @@ export function drawTafCharts(timeline) {
     type: "bar",
     data: {
       datasets: [
-        bars("Wind", (hour) => hour.speed, fade(windColor, token("--fill-2")), 1),
+        bars("Wind", (hour) => hour.speed, windColor, 1),
         ...(hours.some((hour) => hour.peak > hour.speed)
           ? [bars("Peak, with gusts and temporary changes", (hour) => hour.peak, peakColor, 2)] : []),
       ],

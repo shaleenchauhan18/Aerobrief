@@ -1,16 +1,20 @@
 import { dispatchAlerts, renderBrief } from "./brief.js";
-import { buildTafTimeline, drawTafCharts, FUEL_LABELS } from "./charts.js";
+import { buildTafTimeline, drawTafCharts, FUEL_LABELS, visibilityBlocks } from "./charts.js";
 import { initE6B } from "./e6b.js";
 import {
   dayTime, durationText, el, fact, feet, number, periodText, rvrText, skyText, visibilityText, windText,
 } from "./format.js";
-import { arcPath, degrees, shape, WindRose } from "./windrose.js";
+import { degrees, shape, WindRose } from "./windrose.js";
 
 const REFRESH_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 30 * 1000;
 const CATEGORY_TONE = { VFR: "good", MVFR: "info", IFR: "bad", LIFR: "severe" };
 const ILS_TONE = { "CAT I": "good", "LVP Alert": "warn", "CAT II": "bad", "CAT III": "severe" };
+const FILL = { good: "#d3ff3c", info: "#3df2ee", bad: "#ff7567", severe: "#ff93ee" };
 const RISK_TONE = { LOW: "good", MODERATE: "warn", HIGH: "bad", SEVERE: "severe", ACTIVE: "severe", UNKNOWN: "unknown" };
+
+const PLANE = "M50 3c3.2 0 5 6 5 14v20l39 25v7L55 58l-1.5 21L67 88v5l-17-4-17 4v-5l13.5-9L45 58 6 69v-7l39-25V17c0-8 1.8-14 5-14z";
+const FUEL_TONE = { trip: "good", contingency: "unknown", alternate: "info", final_reserve: "warn", taxi: "plain" };
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -68,7 +72,6 @@ function renderSummary({ airport, metar, source, notices, runway_analysis: analy
   setValue("ils-status", metar?.ils_status ?? "–", ILS_TONE[metar?.ils_status]);
   setValue("best-runway", analysis.best_runway ?? "–");
   setValue("source", source === "live" ? "Live weather" : "Sample weather", source === "live" ? "good" : "warn");
-  renderTileNotes(metar, analysis);
   const messages = [...notices];
   if (source === "live" && metar?.observed_at) {
     const age = Math.round((Date.now() - new Date(metar.observed_at)) / 60000);
@@ -82,36 +85,24 @@ function renderSummary({ airport, metar, source, notices, runway_analysis: analy
   $("notices").hidden = !messages.length;
 }
 
-function renderTileNotes(metar, analysis) {
-  const visibility = metar?.visibility;
-  setValue("visibility", visibilityText(visibility));
-  $("visibility-note").textContent = visibility
-    ? `${visibility.statute_miles} statute miles${visibility.minimum_meters ? `; ${visibility.minimum_meters} m to the ${visibility.minimum_direction}` : ""}` : "Not reported";
-  setValue("qnh", metar?.qnh_hpa == null ? "–" : `${metar.qnh_hpa} hPa`);
-  $("qnh-note").textContent = metar?.qnh_inhg == null ? "Not reported" : `${metar.qnh_inhg.toFixed(2)} inHg`;
-  $("category-note").textContent = !metar ? "No current METAR"
-    : metar.ceiling_ft_agl == null ? "No ceiling reported" : `Ceiling ${feet(metar.ceiling_ft_agl)}`;
-  const best = analysis.runways.find((runway) => runway.best);
-  $("ils-note").textContent = !best ? "" : best.ils ? `Runway ${best.runway} has ${best.ils}${best.ils_verified ? "" : "*"}` : `No ILS listed on ${best.runway}`;
-  $("runway-note").textContent = !best ? "No wind to compare"
-    : best.headwind_kt == null ? "No steady wind direction" : `${Math.abs(best.headwind_kt)} kt ${best.headwind_kt < 0 ? "tailwind" : "headwind"}`;
-}
-
 function renderConditions({ metar, raw }) {
   $("raw-metar").textContent = raw.metar ?? "No current METAR";
   if (!metar) {
     $("conditions").replaceChildren(el("p", { className: "muted", text: "No decoded conditions available." }));
     return;
   }
-  const { wind } = metar;
+  const { wind, visibility } = metar;
   const temperature = (value) => (value == null ? "–" : `${value}°C`);
   $("conditions").replaceChildren(
     fact("Observed", metar.observed_at ? `${dayTime(metar.observed_at)} UTC` : "–"),
     fact("Wind (true)", windText(wind), wind?.sector_from_deg != null
       ? `Varying ${degrees(wind.sector_from_deg)} to ${degrees(wind.sector_to_deg)}` : ""),
+    fact("Visibility", visibilityText(visibility), visibility
+      ? `${visibility.statute_miles} statute miles${visibility.minimum_meters ? `; ${visibility.minimum_meters} m to the ${visibility.minimum_direction}` : ""}` : ""),
     fact("Weather", metar.weather.map((w) => w.description).join(", ") || "None reported"),
-    fact("Cloud", skyText(metar)),
+    fact("Cloud", skyText(metar), `Ceiling: ${metar.ceiling_ft_agl == null ? "none reported" : feet(metar.ceiling_ft_agl)}`),
     fact("Temperature / dew point", `${temperature(metar.temperature_c)} / ${temperature(metar.dewpoint_c)}`),
+    fact("QNH", metar.qnh_hpa == null ? "–" : `${metar.qnh_hpa} hPa`, metar.qnh_inhg == null ? "" : `${metar.qnh_inhg.toFixed(2)} inHg`),
     fact("RVR", metar.rvr.map(rvrText).join("; ") || "Not reported"),
   );
   if (metar.trend) $("conditions").append(fact("Trend", metar.trend === "NOSIG" ? "No significant change" : metar.trend));
@@ -136,6 +127,7 @@ function renderTrend(taf) {
   state.timeline = buildTafTimeline(taf);
   $("taf-trend").hidden = !state.timeline;
   drawTafCharts(state.timeline);
+  renderOutlook(state.timeline);
   if (!state.timeline) return;
   const names = { ifr: "IFR conditions", cat1: "Below CAT I minima" };
   const items = state.timeline.periods.map(({ level, from, to }) => {
@@ -160,6 +152,13 @@ function renderRunways() {
   const selected = analysis.runways.find((r) => r.runway === state.runway) ?? analysis.runways[0];
   rose.update({ runway: selected, wind: metar?.wind, variation: airport.magnetic_variation, aircraft });
   $("runway-basis").textContent = `${analysis.basis}.`;
+  const peak = selected.max_crosswind_kt;
+  const load = peak == null ? null : peak / aircraft.crosswind_limit_kt;
+  const [fill, label] = $("crosswind-load").children;
+  fill.style.width = `${Math.min(100, (load ?? 0) * 100)}%`;
+  label.textContent = load == null ? "Not known" : `${Math.round(load * 100)}% of ${aircraft.crosswind_limit_kt} kt`;
+  $("crosswind-load").dataset.tone = load > 1 ? "bad" : "warn";
+  renderRunwayList();
   $("runway-table").tBodies[0].replaceChildren(...analysis.runways.map((runway) => {
     const button = el("button", { type: "button", className: "runway-button", text: runway.runway });
     button.setAttribute("aria-label", `Show runway ${runway.runway}`);
@@ -252,6 +251,7 @@ async function loadBriefing() {
     state.briefing = briefing;
     renderBriefing();
     updateMarkers();
+    renderFlight();
   } catch (error) {
     if (error.name === "AbortError") return;
     const shown = state.briefing ? ` Still showing ${state.briefing.airport.icao} from the last update.` : "";
@@ -272,40 +272,114 @@ async function loadOverview() {
     state.stations = (await api(`/api/overview${sample ? "?sample=true" : ""}`)).stations;
     updateMarkers();
     renderNetwork();
+    renderFlight();
   } catch (error) {
     console.warn("Overview unavailable:", error.message);
   }
 }
 
-/** Half-ring of airports by flight category, with the counts listed underneath. */
+/** Airports by flight category: the share in good weather, a segmented bar and the counts. */
 function renderNetwork() {
   const total = state.airports.length;
-  const groups = [...Object.keys(CATEGORY_TONE), null].map((category) => ({
-    category,
-    airports: state.airports.filter(({ icao }) => (state.stations[icao]?.flight_category ?? null) === category),
+  const groups = Object.keys(CATEGORY_TONE).map((category) => ({
+    category, airports: state.airports.filter(({ icao }) => state.stations[icao]?.flight_category === category),
   }));
-  const svg = shape("svg", { viewBox: "0 0 200 112", role: "img" });
-  svg.setAttribute("aria-label", groups.map(({ category, airports }) => `${category ?? "No category"}: ${airports.length}`).join(", "));
-  let from = -90;
-  for (const { category, airports } of groups) {
-    if (!airports.length) continue;
-    const to = from + (airports.length / total) * 180;
-    const arc = shape("path", { d: arcPath(100, 100, 80, from + 1.2, to - 1.2), class: "gauge-arc" });
-    arc.dataset.tone = CATEGORY_TONE[category] ?? "unknown";
-    svg.append(arc);
-    from = to;
-  }
-  svg.append(
-    shape("text", { x: 100, y: 84, class: "gauge-value" }, `${total - groups.at(-1).airports.length} of ${total}`),
-    shape("text", { x: 100, y: 102, class: "gauge-label" }, "airports with a category"),
-  );
-  $("network-gauge").replaceChildren(svg);
-  $("network-list").replaceChildren(...groups.filter(({ category, airports }) => category || airports.length).map(({ category, airports }) => {
-    const swatch = el("i");
-    swatch.dataset.category = category ?? "";
-    return el("li", {}, swatch,
-      el("span", { text: category ?? "No category" }, el("small", { text: airports.map((a) => a.icao).join(" ") || "None" })),
-      el("strong", { text: airports.length }));
+  const known = groups.reduce((sum, { airports }) => sum + airports.length, 0);
+  const good = groups[0].airports.length + groups[1].airports.length;
+  $("network-share").textContent = known ? `${Math.round((good / total) * 100)}%` : "–";
+  const parts = groups.map(({ category, airports }) => [CATEGORY_TONE[category], airports.length]);
+  if (known) segments($("network-bar"), [...parts, ["unknown", total - known]], total);
+  $("network-counts").replaceChildren(...groups.map(({ category, airports }) => {
+    const badge = el("i", { ariaHidden: "true" }, planeIcon());
+    badge.dataset.tone = CATEGORY_TONE[category];
+    const item = el("li", {}, badge, el("strong", { text: airports.length }), el("span", { text: category }));
+    item.title = airports.map((airport) => airport.city).join(", ") || "None";
+    return item;
+  }));
+}
+
+function segments(list, parts, total) {
+  list.replaceChildren(...parts.filter(([, value]) => value).map(([tone, value]) => {
+    const item = el("li", {}, el("i"), el("span", { text: `${Math.round((value / total) * 100)}%` }));
+    item.dataset.tone = tone;
+    item.style.flexGrow = value;
+    return item;
+  }));
+}
+
+function planeIcon() {
+  const svg = shape("svg", { viewBox: "0 0 100 100", "aria-hidden": "true" });
+  svg.append(shape("path", { d: PLANE }));
+  return svg;
+}
+
+/** Departure, destination and alternate with their current weather. Selecting one opens its briefing. */
+function renderFlight() {
+  const fields = $("planner").elements;
+  const stops = [
+    ["Departure", findAirport(fields.departure.value)],
+    ["Destination", findAirport(fields.destination.value)],
+    ["Alternate", findAirport(state.plan?.alternate ?? fields.alternate.value)],
+  ];
+  $("flight-span").replaceChildren(...(state.plan
+    ? [el("span", { text: `${number(state.plan.distance_nm)} NM` }), planeIcon(), el("span", { text: durationText(state.plan.ete_minutes) })] : []));
+  const focused = [...$("flight-cards").children].indexOf(document.activeElement);
+  $("flight-cards").replaceChildren(...stops.map(([role, airport]) => {
+    if (!airport) return el("div", { className: "stop well" }, el("span", { className: "role", text: role }), el("strong", { text: "Not set" }));
+    const station = state.stations[airport.icao];
+    const category = el("span", { className: "tag", text: station?.flight_category ?? (station ? "No category" : "No report") });
+    category.dataset.tone = CATEGORY_TONE[station?.flight_category] ?? "unknown";
+    const vane = shape("svg", { viewBox: "0 0 40 40", class: "vane", "aria-hidden": "true" });
+    vane.append(shape("circle", { cx: 20, cy: 20, r: 19 }));
+    const wind = station?.wind;
+    vane.append(wind?.direction_deg == null || wind.calm ? shape("circle", { cx: 20, cy: 20, r: 3, class: "vane-calm" })
+      : shape("path", { d: "M20 31 13.5 11 20 15l6.5-4z", transform: `rotate(${wind.direction_deg} 20 20)` }));
+    const card = el("button", { type: "button", className: "stop well" },
+      el("span", { className: "role", text: role }),
+      el("strong", { text: airport.city }, el("small", { text: airport.icao })),
+      category,
+      el("span", { className: "stop-wind" }, vane,
+        el("span", { text: station ? windText(wind) : "No current METAR" }, el("small", { text: station ? `Visibility ${visibilityText(station.visibility)}` : "Conditions unknown" }))));
+    card.setAttribute("aria-pressed", airport.icao === $("airport-select").value);
+    card.addEventListener("click", () => selectAirport(airport.icao));
+    return card;
+  }));
+  $("flight-cards").children[focused]?.focus({ preventScroll: true });
+}
+
+/** One capsule per block of hours for the worst visibility in it. A square-root scale keeps fog values apart. */
+function renderOutlook(timeline) {
+  const blocks = timeline ? visibilityBlocks(timeline) : [];
+  const low = blocks.reduce((worst, block) => (block.meters != null && (!worst || block.meters < worst.meters) ? block : worst), null);
+  const metres = (value) => (value >= 10000 ? "10 km" : `${number(value)} m`);
+  $("outlook-low").textContent = low ? metres(low.meters) : "–";
+  const hours = timeline && Math.round((timeline.end - timeline.start) / 3600000);
+  $("outlook-note").textContent = low ? `lowest in the next ${hours} hours` : "No visibility in the current forecast";
+  $("outlook-span").textContent = timeline ? `To ${dayTime(timeline.end).slice(-5)} UTC` : "No TAF";
+  $("outlook-bars").replaceChildren(...blocks.map((block) => {
+    const text = block.meters == null ? "No data" : block.meters >= 1000 ? `${Math.round(block.meters / 100) / 10} km` : `${block.meters} m`;
+    const bar = el("i");
+    bar.style.height = `${block.meters == null ? 0 : Math.sqrt(block.meters / 10000) * 100}%`;
+    const time = dayTime(block.from).slice(-5);
+    const item = el("li", { className: block === low ? "low" : "" }, el("div", {}, el("b", { text }), bar), el("span", { text: time.slice(0, 2) }));
+    item.setAttribute("aria-label", `From ${time} UTC: ${text}`);
+    return item;
+  }));
+}
+
+function renderRunwayList() {
+  const { runways } = state.briefing.runway_analysis;
+  const limit = currentAircraft().crosswind_limit_kt;
+  const ranked = [...runways].sort((a, b) => Number(b.best) - Number(a.best) || (b.headwind_kt ?? 0) - (a.headwind_kt ?? 0));
+  $("runway-list").replaceChildren(...ranked.slice(0, 4).map((runway) => {
+    const mark = shape("svg", { viewBox: "0 0 20 20", class: "icon", "aria-hidden": "true" });
+    const over = runway.max_crosswind_kt > limit;
+    mark.append(shape("path", { d: over ? "M5 5l10 10M15 5 5 15" : runway.best ? "M2 10.5l4 4L14 6M9 14l.5.5L18 6" : "M4 10.5l4 4L16 6" }));
+    const item = el("li", {}, mark,
+      el("span", { text: `${runway.runway}${runway.best ? ", best" : ""}` }, el("small", { text: runway.ils ? `${runway.ils}${runway.ils_verified ? "" : "*"}` : "No ILS listed" })),
+      el("span", { text: runway.max_crosswind_kt == null ? "–" : `${runway.max_crosswind_kt} kt` }, el("small", { text: "crosswind" })));
+    item.dataset.tone = over ? "bad" : runway.best ? "good" : "unknown";
+    return item;
   }));
 }
 
@@ -382,7 +456,7 @@ function updateMarkers() {
     const station = state.stations[airport.icao];
     const selected = airport.icao === $("airport-select").value;
     const marker = network.markers[airport.icao];
-    marker.setStyle({ radius: selected ? 9 : 6, color: selected ? color("ink") : color("map-sea"), fillColor: color(CATEGORY_TONE[station?.flight_category] ?? "unknown") });
+    marker.setStyle({ radius: selected ? 9 : 6, color: selected ? color("ink") : "#1b1c1f", fillColor: FILL[CATEGORY_TONE[station?.flight_category]] ?? color("grey") });
     marker.setRadius(selected ? 9 : 6);
     marker.setTooltipContent(hoverCard(airport, station));
   }
@@ -415,6 +489,7 @@ function drawRoute({ fit = false } = {}) {
   const destination = findAirport(fields.destination.value);
   const alternate = findAirport(state.plan?.alternate ?? fields.alternate.value);
   const valid = departure && destination && departure !== destination;
+  renderFlight();
   $("route-summary").textContent = !valid ? "Enter departure and destination to draw a route."
     : `${departure.icao} to ${destination.icao}${alternate && alternate !== destination ? `, alternate ${alternate.icao} (dashed)` : ""}`;
   if (!network) return;
@@ -427,6 +502,11 @@ function drawRoute({ fit = false } = {}) {
   if (alternate && alternate !== destination) {
     layers.push(L.polyline(greatCircle(destination, alternate), { color, weight: 2, dashArray: "6 6", interactive: false }));
   }
+  const middle = path[path.length >> 1];
+  const [before, after] = [path[(path.length >> 1) - 1], path[(path.length >> 1) + 1]].map((at) => network.map.project(at, 6));
+  const plane = planeIcon();
+  plane.style.transform = `rotate(${(Math.atan2(after.x - before.x, before.y - after.y) * 180) / Math.PI}deg)`;
+  layers.push(L.marker(middle, { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-plane", html: plane, iconSize: [30, 30] }) }));
   network.route = L.featureGroup(layers).addTo(network.map);
   for (const marker of Object.values(network.markers)) marker.bringToFront();
   if (fit) network.map.fitBounds(network.route.getBounds(), { padding: [40, 40] });
@@ -434,6 +514,8 @@ function drawRoute({ fit = false } = {}) {
 
 function selectAirport(icao) {
   $("airport-select").value = icao;
+  renderFlight();
+  updateMarkers();
   loadBriefing();
 }
 
@@ -457,16 +539,15 @@ function renderPlan(plan) {
     fact("Landing weight", `${number(plan.weights_kg.landing)} kg`, `Maximum ${number(plan.weights_kg.max_landing)} kg`),
   );
   const details = { contingency: " (5%)", final_reserve: ` (${plan.reserve_minutes} min)` };
-  const largest = Math.max(...Object.keys(FUEL_LABELS).map((key) => fuel[key]));
-  $("fuel").replaceChildren(...Object.keys(FUEL_LABELS).map((key) => {
-    const share = fuel[key] / block;
-    const step = el("i");
-    step.style.height = `${(fuel[key] / largest) * 100}%`;
-    return el("div", {}, el("dt", { text: FUEL_LABELS[key] + (details[key] ?? "") }),
-      el("dd", { text: `${number(fuel[key])} kg` }, el("small", { text: `${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% of block` })),
-      el("dd", { className: "fuel-step", ariaHidden: "true" }, step));
+  const keys = Object.keys(FUEL_LABELS);
+  segments($("fuel-bar"), keys.map((key) => [FUEL_TONE[key], fuel[key]]), block);
+  $("fuel").replaceChildren(...keys.map((key) => {
+    const item = fact(FUEL_LABELS[key] + (details[key] ?? ""), `${number(fuel[key])} kg`);
+    item.dataset.tone = FUEL_TONE[key];
+    return item;
   }));
-  $("fuel-total").replaceChildren(el("strong", { text: `${number(block)} kg` }), ` ${number(plan.block_fuel_litres)} litres`);
+  $("fuel-total").textContent = `${number(block)} kg`;
+  $("fuel-litres").textContent = `${number(plan.block_fuel_litres)} litres`;
   $("plan-notes").replaceChildren(...plan.notes.map((text) => el("li", { text: `${text}.` })));
   $("plan-result").hidden = false;
   drawRoute({ fit: true });
@@ -679,14 +760,14 @@ function showClock() {
   $("clock").textContent = `${new Date().toISOString().slice(11, 16)} UTC`;
 }
 
-/** Marks the section being read. The scroller is <main> on wide screens and the page on narrow ones. */
+/** Marks the section being read. */
 function trackSections() {
-  const nav = document.querySelector(".side nav");
+  const nav = document.querySelector(".topbar nav");
   const links = [...nav.querySelectorAll("a")];
   let shown = null;
   const update = () => {
-    const line = innerHeight * 0.35;
-    const scroller = getComputedStyle($("main")).overflowY === "auto" ? $("main") : document.documentElement;
+    const line = innerHeight * 0.4;
+    const scroller = document.documentElement;
     const atEnd = scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4;
     const passed = links.filter((link) => document.querySelector(link.hash).getBoundingClientRect().top <= line);
     const current = atEnd ? links.at(-1) : passed.at(-1) ?? links[0];
@@ -702,7 +783,7 @@ function trackSections() {
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => { queued = false; update(); });
-  }, { capture: true, passive: true });
+  }, { passive: true });
   update();
 }
 
@@ -737,6 +818,7 @@ async function start() {
   buildMap();
   applyAircraftDefaults();
   initE6B($("e6b"));
+  document.addEventListener("click", (event) => { if (!$("e6b").contains(event.target)) $("e6b").open = false; });
 
   $("airport-select").addEventListener("change", loadBriefing);
   $("sample-toggle").addEventListener("change", () => {

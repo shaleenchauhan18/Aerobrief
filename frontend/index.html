@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live flight dispatch, METAR/TAF decoder and approach minima for Indian airports.">
   <title>AeroBrief: Live Flight Dispatch</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23061311'/%3E%3Cpath d='M16 5l8 21-8-5-8 5z' fill='%23ff6a13'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-20 -20 140 140'%3E%3Ccircle cx='50' cy='50' r='70' fill='%23161618'/%3E%3Cpath fill='%23d3ff3c' d='M50 3c3.2 0 5 6 5 14v20l39 25v7L55 58l-1.5 21L67 88v5l-17-4-17 4v-5l13.5-9L45 58 6 69v-7l39-25V17c0-8 1.8-14 5-14z'/%3E%3C/svg%3E">
   <script>
     (() => {
       let saved = null;
@@ -14,7 +14,7 @@
     })();
   </script>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B612+Mono&family=Geist:wght@400..600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B612+Mono&family=Outfit:wght@300..600&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
   <link rel="stylesheet" href="style.css">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
@@ -23,25 +23,26 @@
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <div class="shell">
-    <aside class="side">
-      <a class="brand" href="#overview">
-        <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 6l9 23-9-5.500L9 29z"/></svg>
-        <span><small>Flight dispatch</small>AeroBrief</span>
-      </a>
-      <label class="airport-picker" for="airport-select"><span class="visually-hidden">Airport</span>
-        <select id="airport-select"></select>
-      </label>
-      <nav aria-label="Sections">
-        <a href="#overview"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h6v8H3zM11 3h6v4h-6zM11 9h6v8h-6zM3 13h6v4H3z"/></svg><span>Overview</span></a>
-        <a href="#route"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="15.5" r="2"/><circle cx="15.5" cy="4.5" r="2"/><path d="M6.5 15.5h5a3 3 0 0 0 0-6h-3a3 3 0 0 1 0-5h5"/></svg><span>Route and fuel</span></a>
-        <a href="#forecast"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 17.5h15M5 14v-4M10 14V4M15 14V7.5"/></svg><span>Forecast</span></a>
-        <a href="#runways"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 2.500h7l3 15h-13zM10 5v2M10 9v2M10 13v2"/></svg><span>Runways</span></a>
-        <a href="#alternates"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17.500V11M10 11 4 5M10 11l6-6M4 9V5h4M12 5h4v4"/></svg><span>Alternates</span><b id="alternates-count" class="count" hidden></b></a>
+  <div class="backdrop" aria-hidden="true"></div>
+  <div class="page">
+    <header class="topbar glass">
+      <a class="brand" href="#overview" aria-label="AeroBrief, back to top"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 3c3.2 0 5 6 5 14v20l39 25v7L55 58l-1.5 21L67 88v5l-17-4-17 4v-5l13.5-9L45 58 6 69v-7l39-25V17c0-8 1.8-14 5-14z"/></svg><span>AeroBrief</span></a>
+      <nav class="well" aria-label="Sections">
+        <a href="#overview">Overview</a>
+        <a href="#weather">Weather</a>
+        <a href="#route">Route</a>
+        <a href="#forecast">Forecast</a>
+        <a href="#runways">Runways</a>
+        <a href="#alternates">Alternates<b id="alternates-count" class="count" hidden></b></a>
       </nav>
-      <details id="e6b" class="drawer">
-        <summary><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="10" r="3.5"/><path d="M10 2.500v4M10 10l4-4"/></svg><span>E6B calculator</span></summary>
-        <div class="drawer-body">
+      <div class="controls">
+        <time id="clock" class="clock" title="Coordinated Universal Time"></time>
+        <label class="check"><input type="checkbox" id="sample-toggle" role="switch">Sample data</label>
+        <button type="button" id="refresh" class="icon-button" aria-label="Refresh weather" title="Refresh weather"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 10a6.5 6.5 0 1 1-2-4.7M16.5 2.5v4h-4"/></svg></button>
+        <button type="button" id="theme-toggle" class="icon-button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path class="solid" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
+        <details id="e6b" class="drawer">
+          <summary>E6B</summary>
+          <div class="drawer-body">
       <form data-calculator="tod">
         <h3>Top of descent</h3>
         <label class="field">Cruise (ft)<input name="cruise" type="number" value="35000" step="100" required></label>
@@ -67,26 +68,10 @@
       </form>
           <p class="footnote">IAS is treated as calibrated airspeed. Use the same north reference for course and wind.</p>
         </div>
-      </details>
-      <div class="side-card">
-        <h2>Dispatch brief</h2>
-        <p>Route, weather, fuel and alerts on one printable page.</p>
-        <button type="button" id="export-brief" class="button export" disabled>Export Dispatch Brief</button>
-      </div>
-      <p class="side-note">Training use only</p>
-    </aside>
-
-    <header class="topbar">
-      <div class="title">
-        <h1 id="airport-name">Loading weather</h1>
-        <p id="airport-meta"></p>
-      </div>
-      <div class="controls">
-        <span id="source" class="chip">–</span>
-        <time id="clock" class="clock" title="Coordinated Universal Time"></time>
-        <label class="check"><input type="checkbox" id="sample-toggle" role="switch">Sample data</label>
-        <button type="button" id="refresh" class="icon-button" aria-label="Refresh weather" title="Refresh weather"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 10a6.5 6.5 0 1 1-2-4.700M16.5 2.500v4h-4"/></svg></button>
-        <button type="button" id="theme-toggle" class="icon-button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path class="solid" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
+        </details>
+        <label class="airport-picker" for="airport-select"><span class="visually-hidden">Airport</span>
+          <select id="airport-select"></select>
+        </label>
       </div>
     </header>
 
@@ -94,27 +79,54 @@
       <ul id="notices" class="notices" hidden></ul>
 
       <section class="overview" id="overview" aria-label="Overview">
-        <dl class="tiles">
-          <div class="panel lit"><dt>Flight category</dt><dd id="flight-category">–</dd><dd id="category-note" class="note"></dd></div>
-          <div class="panel"><dt>ILS status</dt><dd id="ils-status">–</dd><dd id="ils-note" class="note"></dd></div>
-          <div class="panel"><dt>Best runway</dt><dd id="best-runway">–</dd><dd id="runway-note" class="note"></dd></div>
-          <div class="panel"><dt>Visibility</dt><dd id="visibility">–</dd><dd id="visibility-note" class="note"></dd></div>
-          <div class="panel"><dt>QNH</dt><dd id="qnh">–</dd><dd id="qnh-note" class="note"></dd></div>
-        </dl>
-        <div class="panel now">
-          <div class="panel-head"><h2>Current weather</h2></div>
+        <div class="panel network">
+          <h2>Network status</h2>
+          <p class="figure"><strong id="network-share">–</strong><span>of airports<br>VFR or MVFR</span></p>
+          <ol id="network-bar" class="segments" aria-hidden="true"></ol>
+          <ul id="network-counts" class="counts well"></ul>
+        </div>
+
+        <div class="panel airport">
+          <p class="chips"><span id="flight-category" class="chip-well">–</span><span id="ils-status" class="chip-well">–</span><span id="source" class="source">–</span></p>
+          <h1 id="airport-name">Loading weather</h1>
           <p id="headline" class="headline" aria-live="polite"></p>
+          <div class="pair">
+            <div class="well"><h3>Best runway</h3><p id="best-runway" class="runway-plate">–</p></div>
+            <div class="well"><h3>Crosswind limit used</h3><p id="crosswind-load" class="load"><i></i><span>–</span></p></div>
+          </div>
+          <button type="button" id="export-brief" class="button wide" disabled>Export Dispatch Brief</button>
+        </div>
+
+        <div class="panel outlook">
+          <div class="panel-head"><h2>Visibility</h2><p id="outlook-span" class="chip-well"></p></div>
+          <p class="figure"><strong id="outlook-low">–</strong><span id="outlook-note"></span></p>
+          <ol id="outlook-bars" class="capsules"></ol>
+          <div class="well by-runway">
+            <h3>By runway</h3>
+            <ul id="runway-list"></ul>
+          </div>
+        </div>
+
+        <div class="panel flight">
+          <div class="panel-head"><h2>This flight</h2><p id="flight-span" class="flight-span"></p></div>
+          <div id="flight-cards" class="flight-cards"></div>
+        </div>
+      </section>
+
+      <section class="weather" id="weather" aria-label="Weather">
+        <div class="panel compass">
+          <div class="panel-head"><h2>Runway wind</h2><p class="chip-well">Magnetic</p></div>
+          <div id="windrose"></div>
+        </div>
+        <div class="panel now">
+          <div class="panel-head"><h2>Current weather</h2><p id="airport-meta" class="muted"></p></div>
           <dl id="conditions" class="facts"></dl>
           <pre id="raw-metar" class="raw">–</pre>
         </div>
-        <div class="panel compass">
-          <div class="panel-head"><h2>Runway wind</h2><p class="muted">Magnetic</p></div>
-          <div id="windrose"></div>
-        </div>
-        <div class="panel network">
-          <div class="panel-head"><h2>Network</h2></div>
-          <div id="network-gauge"></div>
-          <ul id="network-list" class="network-list"></ul>
+        <div class="panel air">
+          <h2>Atmosphere and risk</h2>
+          <dl id="atmosphere" class="facts"></dl>
+          <ul id="risks" class="risks"></ul>
         </div>
       </section>
 
@@ -148,8 +160,13 @@
         <div class="panel plan" id="plan-result" hidden>
           <div class="panel-head"><h2>Flight plan</h2><p id="plan-verdict" class="pill"></p></div>
           <dl id="plan-facts" class="facts"></dl>
-          <div class="fuel-head"><h3>Block fuel</h3><p id="fuel-total"></p></div>
-          <dl id="fuel" class="fuel"></dl>
+          <div class="fuel-block">
+            <p class="figure"><strong id="fuel-total"></strong><span>Block fuel<br><span id="fuel-litres"></span></span></p>
+            <div>
+              <ol id="fuel-bar" class="segments" aria-hidden="true"></ol>
+              <dl id="fuel" class="fuel"></dl>
+            </div>
+          </div>
           <ul id="plan-notes" class="footnote"></ul>
         </div>
       </section>
@@ -171,20 +188,13 @@
         </div>
       </section>
 
-      <section class="runways" id="runways" aria-label="Runways">
-        <div class="panel">
-          <div class="panel-head"><h2>Runways</h2><p id="runway-basis" class="muted"></p></div>
-          <div class="scroll"><table id="runway-table">
+      <section class="panel" id="runways" aria-label="Runways">
+        <div class="panel-head"><h2>Runways</h2><p id="runway-basis" class="muted"></p></div>
+        <div class="scroll"><table id="runway-table">
           <thead><tr><th scope="col">Runway</th><th scope="col">Head / tail</th><th scope="col">Crosswind</th><th scope="col">Length</th><th scope="col">ILS</th></tr></thead>
           <tbody></tbody>
         </table></div>
-          <p class="footnote">Select a runway to show it on the compass. Bars show crosswind against the aircraft limit. ILS categories marked * are unconfirmed; check AIP India.</p>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><h2>Atmosphere and risk</h2></div>
-          <dl id="atmosphere" class="facts"></dl>
-          <ul id="risks" class="risks"></ul>
-        </div>
+        <p class="footnote">Select a runway to show it on the compass. Bars show crosswind against the aircraft limit. ILS categories marked * are unconfirmed; check AIP India.</p>
       </section>
 
       <section class="alternates panel" id="alternates" aria-label="Alternates">
@@ -206,12 +216,12 @@
         <p id="alternates-note" class="footnote"></p>
       </div>
       </section>
+    </main>
 
-      <footer>
+    <footer>
         <p><strong>Training and study use only. Not for operational flight planning.</strong></p>
         <p>Weather from AviationWeather.gov, runways from OurAirports. Aircraft figures are typical planning values. <a href="/docs">API documentation</a></p>
       </footer>
-    </main>
   </div>
   <article id="brief" aria-hidden="true"></article>
 </body>
