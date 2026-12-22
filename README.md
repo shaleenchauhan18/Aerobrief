@@ -64,7 +64,7 @@ flowchart LR
     API --> DATA
 ```
 
-The backend keeps weather for five minutes, and simultaneous requests for the same data share one upstream call. If AviationWeather.gov doesn't answer, the backend asks once more, then shows the last real report with its age, and tries again after 30 seconds. It shows clearly labelled sample data only if it has had no real answer for that airport since it started, because past reports are kept in memory. The frontend is plain HTML, CSS and JavaScript with no build step, and the map shows satellite imagery over a locally stored coastline, so the route still appears if the imagery is unavailable.
+The backend keeps weather for five minutes, and simultaneous requests for the same data share one upstream call. If AviationWeather.gov doesn't answer, the backend asks once more, then shows the last real report with its age, and tries again after 30 seconds. It also ignores an answer that is older than a report it already has. It shows clearly labelled sample data only if it has had no real answer for that airport since it started, because past reports are kept in memory. The frontend is plain HTML, CSS and JavaScript with no build step, and the map shows satellite imagery over a locally stored coastline, so the route still appears if the imagery is unavailable.
 
 ### API
 
@@ -113,7 +113,7 @@ Forecasts count from now to one hour ahead at the departure, within an hour of a
 
 ### Leaving later
 
-A flight leaving now is judged on current METARs, plus any forecast below CAT I limits. A later flight is judged only on the TAFs: the worst state allowed, including `TEMPO` and `PROB`, from departure to an hour after it and within an hour of arrival. If a TAF does not cover the time, the result is "Can't tell". If the airport is outside limits now and the time is under 2 hours away, a good forecast is still a caution. Fog, icing and density altitude risks need a temperature, so they are assessed only when leaving now. The hourly strip leaves out the alternate, which is checked once an hour is chosen. Indian TAFs cover 9 or 30 hours, so later hours are not always available.
+A flight leaving now is judged on current METARs, plus any forecast below CAT I limits. A later flight is judged only on the TAFs: the worst state allowed, including `TEMPO` and `PROB`, from departure to an hour after it and within an hour of arrival. If a TAF does not cover the time, the result is "Can't tell". If the airport is outside limits now and the time is under 2 hours away, a good forecast is still a caution. Fog, icing and density altitude risks need a temperature, so they are assessed only when leaving now. The hourly strip leaves out the alternate, which is checked once an hour is chosen. Indian airports issue 9-hour TAFs between their 30-hour ones, so after the newest TAF ends, the longest one from the last two 30-hour rounds (05, 11, 17 and 23 UTC) fills in, and those hours are marked `*`. An airport that issued no longer TAF leaves later hours empty. The charts and the PDF brief use only the newest TAF.
 
 ### Weather at arrival
 

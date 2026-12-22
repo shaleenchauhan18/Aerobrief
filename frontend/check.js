@@ -78,7 +78,8 @@ function forecastCheck(role, briefing, aircraft, now, departure, eta) {
   const at = departing ? departure : eta;
   const [from, to] = [departing ? at : Math.max(now, at - HOUR), at + HOUR];
   const forecast = (briefing.forecast ?? []).map((part) => ({ ...part, from: Date.parse(part.from), to: Date.parse(part.to) }));
-  if (!forecast.some((part) => part.from <= at && at <= part.to)) {
+  const current = forecast.find((part) => part.from <= at && at <= part.to);
+  if (!current) {
     return summary(role, [{ level: "unknown", text: forecast.length ? "The forecast does not cover this time." : "No forecast for this airport." }]);
   }
   const states = forecast.filter((part) => part.from < to && part.to > from).flatMap((part) => part.states);
@@ -99,7 +100,9 @@ function forecastCheck(role, briefing, aircraft, now, departure, eta) {
     reasons.push({ level: "caution", text: "Outside limits now, but forecast to improve." });
   }
   const lowest = states.reduce((a, b) => ((b.visibility?.meters ?? Infinity) < (a.visibility?.meters ?? Infinity) ? b : a), states[0]);
-  return summary(role, reasons, `${visibilityText(lowest?.visibility)} visibility forecast, runway ${lowest?.runway?.runway ?? "–"} best.`);
+  const clear = `${visibilityText(lowest?.visibility)} visibility forecast, runway ${lowest?.runway?.runway ?? "–"} best.`;
+  // Set when the newest forecast has ended by then and an earlier, longer one was used.
+  return { ...summary(role, reasons, clear), longer: current.longer ? current.issued_at : null };
 }
 
 function summary(role, reasons, clear = "") {
@@ -114,11 +117,11 @@ function summary(role, reasons, clear = "") {
 }
 
 /** The alternate finder has already judged this airport for its arrival time, so its answer is used as it is. */
-function alternateCheck({ status, reasons, cautions, conditions, basis, runway }) {
+function alternateCheck({ status, reasons, cautions, conditions, basis, runway, longer_forecast_at: longer = null }) {
   const notes = [...reasons, ...cautions].map((text) => `${text}.`);
   if (status !== "suitable") notes.push("Choose another alternate.");
   const clear = `${visibilityText(conditions?.visibility)} visibility ${basis === "forecast" ? "forecast" : "now"}, runway ${runway} usable.`;
-  return { role: "alternate", level: notes.length ? "caution" : "go", reasons: notes.length ? notes : [clear] };
+  return { role: "alternate", level: notes.length ? "caution" : "go", reasons: notes.length ? notes : [clear], longer };
 }
 
 /** Sample reports have fixed times, so a sample flight leaves when they were made. */
@@ -152,7 +155,10 @@ export function flightCheck({ plan, aircraft, stations, now, alternate = null, d
 
 /** The result for each possible departure. Alternates are left out: the best one changes with the time. */
 export function departureOutlook({ plan, aircraft, stations: { departure, destination }, now, delays }) {
-  return delays.map((delay) => flightCheck({ plan, aircraft, stations: { departure, destination }, now, delay }).level);
+  return delays.map((delay) => {
+    const { level, checks } = flightCheck({ plan, aircraft, stations: { departure, destination }, now, delay });
+    return { level, longer: checks.some((check) => check.longer) };
+  });
 }
 
 /** One plain sentence on when to leave. `hours` are { level, label } in time order, starting with now. */

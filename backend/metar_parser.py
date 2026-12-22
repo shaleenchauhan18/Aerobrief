@@ -219,6 +219,14 @@ def expected_conditions(taf: DecodedTaf, start: datetime, end: datetime) -> list
     return results
 
 
+def adds_hours(longer: DecodedTaf | None, taf: DecodedTaf | None) -> bool:
+    """Whether an earlier TAF still covers time after the newest one ends."""
+    return bool(
+        taf and longer and taf.valid_to and longer.valid_from and longer.valid_to
+        and longer.valid_from <= taf.valid_to < longer.valid_to
+    )
+
+
 def forecast_segments(taf: DecodedTaf) -> list[tuple[datetime, datetime, list[ExpectedConditions]]]:
     """Split a TAF where its groups start and end, with every state it allows in each stretch."""
     if not (taf.valid_from and taf.valid_to):

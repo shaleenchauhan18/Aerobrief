@@ -16,10 +16,17 @@ TAF = "TAF VIDP 220500Z 2206/2312 VRB02KT 1500 HZ NSC \n  BECMG 2209/2211 11004K
 class Upstream:
     def __init__(self):
         self.calls = 0
+        self.earlier = httpx.Response(204)
+        self.earlier_calls = 0
         self.metar = httpx.Response(200, text=METAR)
         self.taf = httpx.Response(200, text=TAF)
 
     def __call__(self, request):
+        if "date" in request.url.params:
+            self.earlier_calls += 1
+            if isinstance(self.earlier, Exception):
+                raise self.earlier
+            return httpx.Response(self.earlier.status_code, text=self.earlier.text)
         self.calls += 1
         reply = self.metar if request.url.path.endswith("metar") else self.taf
         if isinstance(reply, Exception):
@@ -239,6 +246,65 @@ def test_departure_time_moves_the_arrival_weather(client, upstream):
     assert plan(client, departure_at="2026-12-22T10:00:00").status_code == 422
 
 
+def test_a_longer_earlier_forecast_fills_later_hours(client, upstream):
+    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    start, end, last = now - timedelta(hours=1), now + timedelta(hours=8), now + timedelta(hours=26)
+    metar = f"METAR VIJP {now:%d%H%M}Z 27005KT CAVOK 20/10 Q1013\n"
+    short = f"TAF VIJP {start:%d%H}00Z {start:%d%H}/{end:%d%H} 27008KT 6000 NSC\n"
+    fog = now + timedelta(hours=20)
+    earlier = now - timedelta(hours=4)
+    longer = (f"TAF VIJP {earlier:%d%H}00Z {earlier:%d%H}/{last:%d%H} 27008KT 5000 NSC "
+              f"FM{fog:%d%H}00 27003KT 0300 FG\n")
+    upstream.metar, upstream.taf = httpx.Response(200, text=metar), httpx.Response(200, text=short)
+    upstream.earlier = httpx.Response(200, text=longer)
+    parts = client.get("/api/weather/VIJP").json()["forecast"]
+    assert [part["longer"] for part in parts] == [False, True, True]
+    assert parts[0]["to"] == parts[1]["from"] and parts[1]["issued_at"] != parts[0]["issued_at"]
+    assert parts[0]["states"][0]["visibility"]["meters"] == 6000
+
+    def arriving(hours):
+        at = (now + timedelta(hours=hours)).isoformat()
+        return find(alternates(client, departure="VABB", departure_at=at).json(), "VIJP")
+
+    assert arriving(3)["status"] == "suitable" and arriving(3)["longer_forecast_at"] is None
+    assert arriving(12)["status"] == "suitable" and arriving(12)["longer_forecast_at"]
+    assert arriving(21)["status"] == "unsuitable"
+    assert upstream.earlier_calls == 2  # both rounds, once for all airports
+
+    main.cache.clear()
+    upstream.earlier = httpx.ReadTimeout("slow")
+    assert client.get("/api/weather/VIJP").json()["forecast"][-1]["longer"]
+    main.cache.clear()
+    main.last_reports.clear()
+    body = client.get("/api/weather/VIJP").json()
+    assert body["source"] == "live" and not any(part["longer"] for part in body["forecast"])
+
+
+def test_an_old_answer_never_replaces_a_newer_report(client, upstream):
+    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+
+    def metar(age):
+        return httpx.Response(200, text=f"METAR VIDP {now - timedelta(hours=age):%d%H%M}Z 27005KT 5000 NSC 20/10 Q1013\n")
+
+    def taf(age):
+        start = now - timedelta(hours=age)
+        return httpx.Response(200, text=f"TAF VIDP {start:%d%H}00Z {start:%d%H}/{start + timedelta(hours=9):%d%H} 27008KT 6000 NSC\n")
+
+    upstream.metar, upstream.taf = metar(0), taf(1)
+    new = client.get("/api/weather/VIDP").json()["raw"]
+    main.cache.clear()
+    upstream.metar, upstream.taf = metar(5), taf(40)
+    assert client.get("/api/weather/VIDP").json()["raw"] == new
+
+    # Just after a restart nothing newer is known, except what the last long round holds.
+    main.cache.clear()
+    main.last_reports.clear()
+    upstream.earlier = taf(4)
+    body = client.get("/api/weather/VIDP").json()
+    assert body["raw"]["taf"] == " ".join(upstream.earlier.text.split())
+    assert body["forecast"] and not any(part["longer"] for part in body["forecast"])
+
+
 def test_forecast_stretches_carry_runways(client):
     body = client.get("/api/weather/VIDP?sample=true").json()
     first = body["forecast"][0]
@@ -321,6 +387,7 @@ def test_an_outage_ranks_alternates_on_recent_real_reports(client, upstream):
         assert body["source"] == "live" and body["delayed_since"]
         assert find(body, "VIJP")["status"] == status
         main.cache.clear()
+        main.last_reports.clear()
 
 
 def test_slow_response_hits_overall_deadline(client, monkeypatch):

@@ -262,7 +262,7 @@ test("the outlook lists a result per hour and says when to leave", () => {
     stations: { departure: clearing, destination: station("VABB", { ...forecast([6, 20, {}]), metar: { wind: { speed_kt: 5 } } }) },
     delays: [0, 2, 5, 15].map((hours) => hours * HOUR_MS),
   });
-  assert.deepEqual(levels, ["go", "stop", "go", "unknown"]);
+  assert.deepEqual(levels.map(({ level }) => level), ["go", "stop", "go", "unknown"]);
   const say = (...items) => departureAdvice(items.map((level, index) => ({ level, label: `${index}:00` })));
   assert.equal(say("go", "go", "stop"), "Best time to leave: now until 2:00.");
   assert.equal(say("stop", "caution", "go", "go"), "Best time to leave: from 2:00.");
@@ -271,6 +271,16 @@ test("the outlook lists a result per hour and says when to leave", () => {
   assert.equal(say("caution", "caution"), "No hour is fully clear. Possible with caution: any hour shown.");
   assert.match(say("stop", "unknown"), /No good time/);
   assert.match(say("unknown"), /do not cover/);
+});
+
+test("hours from an earlier, longer forecast are marked", () => {
+  const parts = forecast([6, 12, {}], [12, 30, {}]).forecast;
+  Object.assign(parts[1], { longer: true, issued_at: "2026-12-22T05:00:00Z" });
+  const at = (hours) => check({ departure: { forecast: parts }, destination: { forecast: parts }, alternate: { forecast: parts }, delay: hours * HOUR_MS });
+  assert.deepEqual(at(2).checks.map(({ longer }) => Boolean(longer)), [false, false, false, false]);
+  assert.deepEqual(at(4).checks.map(({ longer }) => Boolean(longer)), [false, false, true, true]);
+  assert.equal(at(8).checks[1].longer, "2026-12-22T05:00:00Z");
+  assert.equal(at(8).level, "go");
 });
 
 test("departure times show the Indian day", () => {

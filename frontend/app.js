@@ -703,9 +703,9 @@ function checkIcon(level) {
 function renderDepartures(context, result) {
   const now = weatherNow();
   const options = [...$("departure-time").options];
-  const levels = departureOutlook({ ...context, delays: options.map(({ value }) => (value ? Number(value) - now : 0)) });
+  const outlook = departureOutlook({ ...context, delays: options.map(({ value }) => (value ? Number(value) - now : 0)) });
   const hours = options.map(({ value, text }, index) => ({
-    value, text, level: levels[index], label: value ? `${indiaTime(Number(value))} IST` : "now",
+    value, text, ...outlook[index], label: value ? `${indiaTime(Number(value))} IST` : "now",
   }));
   $("leave-advice").textContent = departureAdvice(hours);
   const strip = $("leave-hours");
@@ -714,15 +714,16 @@ function renderDepartures(context, result) {
   const chosen = hours.findIndex(({ value }) => value === $("departure-time").value);
   const shownHours = hours.slice(0, Math.max(chosen, hours.findLastIndex(({ level }) => level !== "unknown"), 0) + 1);
   $("leave-end").hidden = shownHours.length === hours.length;
-  strip.replaceChildren(...shownHours.map(({ value, text, level }) => {
+  $("leave-longer").hidden = !shownHours.some(({ longer }) => longer);
+  strip.replaceChildren(...shownHours.map(({ value, text, level, longer }) => {
     const selected = value === $("departure-time").value;
     // The chosen hour shows the full result, which also counts the alternate.
     const shown = selected ? result.level : level;
     const button = el("button", { type: "button", title: `${text}: ${VERDICTS[shown][0]}` },
-      checkIcon(shown), el("span", { text: value ? indiaTime(Number(value)) : "Now" }));
+      checkIcon(shown), el("span", { text: value ? `${indiaTime(Number(value))}${longer ? "*" : ""}` : "Now" }));
     button.dataset.tone = VERDICTS[shown][1];
     button.setAttribute("aria-pressed", String(selected));
-    button.setAttribute("aria-label", `Leave ${text}: ${VERDICTS[shown][0]}`);
+    button.setAttribute("aria-label", `Leave ${text}: ${VERDICTS[shown][0]}${longer ? ", from an earlier forecast" : ""}`);
     button.addEventListener("click", () => setDeparture(value));
     return button;
   }));
@@ -761,7 +762,7 @@ async function checkFlight() {
       badge.dataset.tone = VERDICTS[check.level][1];
       return el("li", {}, badge, el("div", {},
         el("strong", { text: names[check.role] }), el("span", { className: "visually-hidden", text: ` (${VERDICTS[check.level][0]}): ` }),
-        el("p", { text: check.reasons.join(" ") })));
+        el("p", { text: `${check.reasons.join(" ")}${check.longer ? ` From the longer forecast issued ${dayTime(check.longer)} UTC.` : ""}` })));
     }));
   } catch (error) {
     if (request !== state.checkRequest) return;
@@ -855,7 +856,7 @@ function alternateRow(item) {
       el("small", { text: conditions.ceiling_ft_agl == null ? "No ceiling" : `Ceiling ${feet(conditions.ceiling_ft_agl)}` }));
   } else weather.textContent = "–";
   const arrival = el("td", { text: item.arrival_at ? `${dayTime(item.arrival_at).slice(-5)} UTC` : "–" });
-  if (item.basis) arrival.append(el("small", { text: item.basis === "forecast" ? "Forecast" : "Current report" }));
+  if (item.basis) arrival.append(el("small", { text: item.longer_forecast_at ? `Longer forecast, ${dayTime(item.longer_forecast_at)} UTC` : item.basis === "forecast" ? "Forecast" : "Current report" }));
   const runway = el("td", { text: item.runway ?? "–" });
   if (item.runway) {
     runway.append(el("small", { text: `Crosswind ${item.crosswind_kt} kt` }),

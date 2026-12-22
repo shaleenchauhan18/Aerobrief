@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 
 from .metar_parser import (
-    PRECIPITATION, Conditions, DecodedMetar, DecodedTaf, Wind, expected_conditions,
+    PRECIPITATION, Conditions, DecodedMetar, DecodedTaf, Wind, adds_hours, expected_conditions,
     forecast_segments,
 )
 
@@ -175,17 +175,31 @@ def analyse_runways(runways: list[dict], wind: Wind | None, ils_status: str | No
     return {"runways": results, "best_runway": best["runway"], "basis": basis}
 
 
-def analyse_forecast(taf: DecodedTaf | None, runways: list[dict]) -> list[dict]:
-    """Each stretch of the TAF with the states it allows and the best runway in each."""
+def analyse_forecast(
+    taf: DecodedTaf | None, runways: list[dict], longer: DecodedTaf | None = None
+) -> list[dict]:
+    """Each stretch of the TAF with the states it allows and the best runway in each.
+
+    After the TAF ends, an earlier but longer one fills in, marked with `longer`.
+    """
     if taf is None:
         return []
     results = []
-    for start, end, states in forecast_segments(taf):
+    parts = [(taf, *segment) for segment in forecast_segments(taf)]
+    if adds_hours(longer, taf):
+        parts += [
+            (longer, max(start, taf.valid_to), end, states)
+            for start, end, states in forecast_segments(longer) if end > taf.valid_to
+        ]
+    for source, start, end, states in parts:
         rows = []
         for state in states:
             analysis = analyse_runways(runways, state.wind, state.ils_status)["runways"]
             rows.append({**state.model_dump(), "runway": next((row for row in analysis if row["best"]), None)})
-        results.append({"from": start, "to": end, "states": rows})
+        results.append({
+            "from": start, "to": end, "states": rows,
+            "longer": source is not taf, "issued_at": source.issued_at,
+        })
     return results
 
 
@@ -360,6 +374,7 @@ def assess_alternate(
         "crosswind_kt": None, "ils": None, "ils_verified": False, "minima": None,
         "reasons": [], "cautions": [], "conditions": conditions,
         "basis": report.lower() if conditions else None, "arrival_at": None,
+        "longer_forecast_at": None,
     }
     if longest_runway_ft(airport) < min_runway_ft:
         return {**result, "status": "unsuitable",
@@ -416,15 +431,22 @@ def assess_alternate(
 
 def assess_on_arrival(
     airport: dict, distance_nm: float, metar: DecodedMetar | None, taf: DecodedTaf | None,
-    now: datetime, arrival: datetime, *limits,
+    now: datetime, arrival: datetime, *limits, longer: DecodedTaf | None = None,
 ) -> dict:
     """Judge the worst weather forecast within an hour of arrival, or the current METAR without a forecast."""
     current = assess_alternate(airport, distance_nm, metar, *limits)
-    states = []
-    if taf and taf.valid_from and taf.valid_to and taf.valid_from <= arrival <= taf.valid_to:
-        states = expected_conditions(
-            taf, max(now, arrival - ARRIVAL_WINDOW, taf.valid_from), min(arrival + ARRIVAL_WINDOW, taf.valid_to)
-        )
+    states, used = [], None
+    start, end = max(now, arrival - ARRIVAL_WINDOW), arrival + ARRIVAL_WINDOW
+    if taf and taf.valid_from and taf.valid_to:
+        extended = adds_hours(longer, taf)
+        if taf.valid_from <= arrival <= taf.valid_to:
+            used = taf
+        elif extended and taf.valid_to < arrival <= longer.valid_to:
+            used = longer
+        if used and start < taf.valid_to:
+            states += expected_conditions(taf, max(start, taf.valid_from), min(end, taf.valid_to))
+        if used and extended and end > taf.valid_to:
+            states += expected_conditions(longer, max(start, taf.valid_to), min(end, longer.valid_to))
     if not states:
         if current["conditions"] and arrival - now > METAR_OUTLOOK:
             unknown = assess_alternate(airport, distance_nm, None, *limits)
@@ -443,14 +465,15 @@ def assess_on_arrival(
     worst["cautions"] = list(dict.fromkeys(text for result in results for text in result["cautions"]))
     if worst["status"] == "suitable" and current["status"] == "unsuitable":
         worst["cautions"].append("Below limits now, but forecast to improve")
-    return {**worst, "arrival_at": arrival}
+    return {**worst, "arrival_at": arrival, "longer_forecast_at": longer.issued_at if used is longer else None}
 
 
 def rank_alternates(
     destination: dict, airports: list[dict], reports: dict[str, DecodedMetar],
     crosswind_limit_kt: float, min_runway_ft: int = 0,
     max_distance_nm: float = MAX_ALTERNATE_DISTANCE_NM, exclude: frozenset[str] = frozenset(),
-    forecasts: dict[str, DecodedTaf] | None = None, now: datetime | None = None,
+    forecasts: dict[str, DecodedTaf] | None = None,
+    longer_forecasts: dict[str, DecodedTaf] | None = None, now: datetime | None = None,
     arrival_at: Callable[[dict, float], datetime] | None = None,
 ) -> list[dict]:
     """Suitable airports first by score, then those without weather, then unsuitable ones by distance.
@@ -471,7 +494,8 @@ def rank_alternates(
         else:
             taf = (forecasts or {}).get(airport["icao"])
             results.append(assess_on_arrival(
-                airport, distance, metar, taf, now, arrival_at(airport, distance), *limits
+                airport, distance, metar, taf, now, arrival_at(airport, distance), *limits,
+                longer=(longer_forecasts or {}).get(airport["icao"]),
             ))
     order = {"suitable": 0, "unknown": 1, "unsuitable": 2}
     results.sort(key=lambda r: (

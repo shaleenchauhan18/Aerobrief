@@ -25,6 +25,8 @@ ROOT = FilePath(__file__).resolve().parent
 API_BASE = "https://aviationweather.gov/api/data"
 LIVE_TTL = 300
 FALLBACK_TTL = 30
+LONGER_FORECAST_TTL = 1800
+LONGER_FORECAST_HOURS = (23, 17, 11, 5)  # UTC hours when Indian airports may issue a 30-hour TAF
 UPSTREAM_TIMEOUT = httpx.Timeout(5.0, connect=4.0)
 UPSTREAM_ATTEMPTS = 2
 UPSTREAM_DEADLINE_SECONDS = 12.0
@@ -146,18 +148,22 @@ async def request_with_retry(url: str, params: dict) -> httpx.Response:
                 return response
 
 
-async def fetch_reports(product: Literal["metar", "taf"], stations: list[str]) -> dict[str, str]:
-    """Fetch raw reports keyed by station. Stations with no current report are omitted."""
+async def fetch_reports(
+    product: Literal["metar", "taf"], stations: list[str], at: datetime | None = None
+) -> dict[str, str]:
+    """Fetch raw reports keyed by station, newest or as they stood `at` a time. Stations without one are omitted."""
+    params = {"ids": ",".join(stations), "format": "raw"}
+    if at:
+        params["date"] = f"{at:%Y-%m-%dT%H:%M:%SZ}"
     try:
         async with asyncio.timeout(UPSTREAM_DEADLINE_SECONDS):
-            response = await request_with_retry(
-                f"{API_BASE}/{product}", {"ids": ",".join(stations), "format": "raw"}
-            )
+            response = await request_with_retry(f"{API_BASE}/{product}", params)
         response.raise_for_status()
     except (httpx.HTTPError, TimeoutError) as error:
         raise UpstreamError(f"{product} request failed: {type(error).__name__}") from error
     if response.status_code == 204 or not response.text.strip():
-        remember(product, stations, {})
+        if at is None:
+            remember(product, stations, {})
         return {}
 
     pattern = r"^(?:METAR|SPECI)\s" if product == "metar" else r"^TAF\s"
@@ -169,8 +175,33 @@ async def fetch_reports(product: Literal["metar", "taf"], stations: list[str]) -
             reports.setdefault(station, text)
     if not reports:
         raise UpstreamError(f"{product} response was not recognised")
-    remember(product, stations, reports)
+    if at is None:
+        reports = keep_newest(product, reports)
+        remember(product, stations, reports)
     return reports
+
+
+def issue_time(raw: str) -> datetime | None:
+    try:
+        return decode_taf(raw).issued_at if raw.startswith("TAF") else decode_metar(raw).observed_at
+    except ValueError:
+        return None
+
+
+def is_older(raw: str, other: str | None) -> bool:
+    mine, theirs = issue_time(raw), issue_time(other) if other else None
+    return bool(mine and theirs and mine < theirs)
+
+
+def keep_newest(product: str, reports: dict[str, str]) -> dict[str, str]:
+    """The service sometimes answers with an old report, so never go back from one already received."""
+    kept = {}
+    for station, raw in reports.items():
+        known, _ = last_reports.get((product, station), (None, None))
+        if is_older(raw, known):
+            logger.warning("%s: ignored an old %s: %s", station, product, raw[:32])
+        kept[station] = known if is_older(raw, known) else raw
+    return kept
 
 
 def remember(product: str, stations: list[str], reports: dict[str, str]) -> None:
@@ -192,7 +223,7 @@ def recall(product: str, stations: list[str]) -> tuple[dict[str, str], datetime]
 
 def build_briefing(
     airport: dict, raw_metar: str | None, raw_taf: str | None, source: str, notices: list[str],
-    delayed_since: datetime | None = None,
+    delayed_since: datetime | None = None, longer_taf: DecodedTaf | None = None,
 ) -> dict:
     metar = taf = None
     if raw_metar:
@@ -222,7 +253,7 @@ def build_briefing(
         "runway_analysis": analyse_runways(
             airport["runways"], metar.wind if metar else None, metar.ils_status if metar else None
         ),
-        "forecast": analyse_forecast(taf, airport["runways"]),
+        "forecast": analyse_forecast(taf, airport["runways"], longer_taf),
         "atmosphere": analyse_atmosphere(metar, airport["elevation_ft"]) if metar else None,
     }
 
@@ -242,10 +273,10 @@ def has_expired(raw_taf: str) -> bool:
 
 async def load_weather(airport: dict) -> tuple[dict, float]:
     icao = airport["icao"]
-    metars, tafs = await asyncio.gather(
-        fetch_reports("metar", [icao]), fetch_reports("taf", [icao]), return_exceptions=True
+    metars, tafs, longer = await asyncio.gather(
+        fetch_reports("metar", [icao]), fetch_reports("taf", [icao]), longer_forecasts(), return_exceptions=True
     )
-    for result in (metars, tafs):
+    for result in (metars, tafs, longer):
         if isinstance(result, UpstreamError):
             logger.warning("%s: %s", icao, result)
         elif isinstance(result, BaseException):
@@ -273,7 +304,14 @@ async def load_weather(airport: dict) -> tuple[dict, float]:
             notices.append("The TAF service is unreachable; showing the METAR only.")
     elif icao not in tafs:
         notices.append("No current TAF is available for this station.")
-    return build_briefing(airport, metars.get(icao), tafs.get(icao), "live", notices, delayed_since), ttl
+    raw_taf, longer_taf = tafs.get(icao), longer.get(icao)
+    if raw_taf and is_older(raw_taf, longer_taf):
+        # The service answered with an old TAF, so use the newer one from the last long round and ask again soon.
+        raw_taf, ttl = longer_taf, FALLBACK_TTL
+    return build_briefing(
+        airport, metars.get(icao), raw_taf, "live", notices, delayed_since,
+        decode_forecasts({icao: longer_taf}).get(icao) if longer_taf else None,
+    ), ttl
 
 
 async def load_network() -> tuple[dict, float]:
@@ -293,6 +331,46 @@ async def load_network() -> tuple[dict, float]:
 def sample_network() -> dict:
     reports = {icao: sample["metar"] for icao, sample in SAMPLES.items()}
     return {"source": "sample", "delayed_since": None, "reports": decode_reports(reports)}
+
+
+async def longer_forecasts() -> dict[str, str]:
+    forecasts, _ = await cache.get_or_load("longer-forecasts", load_longer_forecasts)
+    return forecasts
+
+
+async def load_longer_forecasts() -> tuple[dict[str, str], float]:
+    """Each airport's longest-lasting TAF from the last two rounds of 30-hour issues.
+
+    Airports issue 9-hour TAFs in between, and those replace the longer ones as the newest.
+    """
+    stations = [airport["icao"] for airport in AIRPORTS]
+    now = datetime.now(timezone.utc)
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    rounds = [
+        start for day in (0, 1) for hour in LONGER_FORECAST_HOURS
+        if (start := midnight - timedelta(days=day) + timedelta(hours=hour)) <= now
+    ][:2]
+    results = await asyncio.gather(
+        *(fetch_reports("taf", stations, at=min(now, start + timedelta(hours=1))) for start in rounds),
+        return_exceptions=True,
+    )
+    best: dict[str, tuple[datetime, str]] = {}
+    ttl = LONGER_FORECAST_TTL
+    for result in results:
+        if isinstance(result, UpstreamError):
+            logger.warning("Longer forecasts: %s", result)
+            ttl = FALLBACK_TTL
+            recalled = recall("longer-taf", stations)
+            result = recalled[0] if recalled else {}
+        elif isinstance(result, BaseException):
+            raise result
+        for icao, taf in decode_forecasts(result).items():
+            if taf.valid_to and taf.valid_to > now and (icao not in best or taf.valid_to > best[icao][0]):
+                best[icao] = taf.valid_to, result[icao]
+    longest = {icao: raw for icao, (_, raw) in best.items()}
+    if ttl == LONGER_FORECAST_TTL:
+        remember("longer-taf", stations, longest)
+    return longest, ttl
 
 
 async def load_forecasts() -> tuple[dict[str, DecodedTaf], float]:
@@ -421,6 +499,11 @@ async def find_alternates(
     if preset:
         altitude = altitude_ft or preset.default_altitude_ft
         forecasts, now = await network_forecasts(network)
+        longer = decode_forecasts(await longer_forecasts()) if network["source"] == "live" else {}
+        for icao, taf in longer.items():
+            newest = forecasts.get(icao)
+            if newest and newest.issued_at and taf.issued_at and newest.issued_at < taf.issued_at:
+                forecasts = {**forecasts, icao: taf}
         arrival = now + delay
         if departure and departure is not destination:
             arrival += timedelta(hours=leg_profile(
@@ -435,7 +518,7 @@ async def find_alternates(
             )
             return arrival + timedelta(hours=diversion["hours"])
 
-        timing = {"forecasts": forecasts, "now": now, "arrival_at": arrival_at}
+        timing = {"forecasts": forecasts, "longer_forecasts": longer, "now": now, "arrival_at": arrival_at}
     alternates = rank_alternates(
         destination, AIRPORTS, reports, crosswind_limit_kt,
         preset.min_runway_ft if preset else 0, max_distance_nm,
