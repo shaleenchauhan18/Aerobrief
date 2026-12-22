@@ -37,7 +37,7 @@
         <a href="#e6b">Calculators</a>
       </nav>
       <div class="controls">
-        <time id="clock" class="clock" title="Coordinated Universal Time"></time>
+        <time id="clock" class="clock" title="Indian time and Coordinated Universal Time"></time>
         <label class="check"><input type="checkbox" id="sample-toggle" role="switch">Sample data</label>
         <button type="button" id="refresh" class="icon-button" aria-label="Refresh weather" title="Refresh weather"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 10a6.5 6.5 0 1 1-2-4.7M16.5 2.5v4h-4"/></svg></button>
         <button type="button" id="theme-toggle" class="icon-button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path class="solid" d="M10 3a7 7 0 0 1 0 14z"/></svg></button>
@@ -97,7 +97,7 @@
         <div class="panel now">
           <div class="panel-head"><h2>Right now</h2><p class="chip-well" title="Instrument landing category needed in this weather">Landing aid needed: <span id="ils-status">–</span></p></div>
           <dl id="conditions" class="facts"></dl>
-          <details class="coded"><summary>Show the coded report</summary><pre id="raw-metar" class="raw">–</pre></details>
+          <details class="coded"><summary>Show the coded report</summary><p class="footnote">Times inside the coded report are in UTC.</p><pre id="raw-metar" class="raw">–</pre></details>
           <p id="airport-meta" class="footnote"></p>
         </div>
         <div class="panel air">
@@ -118,10 +118,10 @@
         <div class="panel">
           <div class="panel-head"><h2>Forecast periods</h2></div>
           <div class="scroll"><table id="taf-table">
-        <thead><tr><th scope="col">Period (UTC)</th><th scope="col">Wind</th><th scope="col">Visibility</th><th scope="col">Weather and cloud</th></tr></thead>
+        <thead><tr><th scope="col">Period</th><th scope="col">Wind</th><th scope="col">Visibility</th><th scope="col">Weather and cloud</th></tr></thead>
         <tbody></tbody>
       </table></div>
-          <details class="coded"><summary>Show the coded report</summary><pre id="raw-taf" class="raw">–</pre></details>
+          <details class="coded"><summary>Show the coded report</summary><p class="footnote">Times inside the coded report are in UTC.</p><pre id="raw-taf" class="raw">–</pre></details>
         </div>
       </section>
 

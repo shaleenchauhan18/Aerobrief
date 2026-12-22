@@ -63,9 +63,25 @@ export const durationText = (minutes) => `${Math.floor(minutes / 60)} h ${String
 const india = (time, options) => new Date(time).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", ...options });
 export const indiaTime = (time) => india(time, { hour: "2-digit", minute: "2-digit" });
 
+const indiaDay = (time) => india(time, { day: "numeric", month: "short" });
+const utcTime = (time) => clock(time, { hour: "2-digit", minute: "2-digit" });
+
+/** "02:58 IST (21:28 UTC)". The pages show both zones; the PDF brief uses UTC alone. */
+export const bothTimes = (time) => `${indiaTime(time)} IST (${utcTime(time)} UTC)`;
+
+/** With the Indian day: "23 Dec 02:58 IST (21:28 UTC)". */
+export const bothDayTimes = (time) => `${indiaDay(time)} ${bothTimes(time)}`;
+
+/** "23 Dec 05:30 to 11:30 IST (00:00 to 06:00 UTC)", repeating the day only when it changes. */
+export function bothRange(from, to) {
+  if (!to) return bothDayTimes(from);
+  const day = indiaDay(to) === indiaDay(from) ? "" : `${indiaDay(to)} `;
+  return `${indiaDay(from)} ${indiaTime(from)} to ${day}${indiaTime(to)} IST (${utcTime(from)} to ${utcTime(to)} UTC)`;
+}
+
 /** A time in both zones, with the Indian day: "Tomorrow 06:30 IST (01:00 UTC)". */
 export function leaveText(time, now) {
-  const date = (value) => india(value, { day: "numeric", month: "short" });
-  const day = date(time) === date(now) ? "Today" : date(time) === date(now + 86400000) ? "Tomorrow" : date(time);
-  return `${day} ${indiaTime(time)} IST (${clock(time, { hour: "2-digit", minute: "2-digit" })} UTC)`;
+  const date = indiaDay(time);
+  const day = date === indiaDay(now) ? "Today" : date === indiaDay(now + 86400000) ? "Tomorrow" : date;
+  return `${day} ${bothTimes(time)}`;
 }

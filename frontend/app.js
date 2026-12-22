@@ -3,7 +3,7 @@ import { buildTafTimeline, drawTafCharts, FUEL_LABELS, visibilityBlocks } from "
 import { departureAdvice, departureOutlook, flightCheck } from "./check.js";
 import { initE6B } from "./e6b.js";
 import {
-  dayTime, durationText, el, fact, feet, indiaTime, leaveText, number, periodText, rvrText, skyText, visibilityText, windText,
+  bothDayTimes, bothRange, bothTimes, durationText, el, fact, feet, indiaTime, leaveText, number, periodText, rvrText, skyText, visibilityText, windText,
 } from "./format.js";
 import { degrees, shape, WindRose } from "./windrose.js";
 
@@ -129,7 +129,7 @@ function renderConditions({ metar, raw }) {
   const { wind, visibility } = metar;
   const temperature = (value) => (value == null ? "–" : `${value}°C`);
   $("conditions").replaceChildren(
-    fact("Observed", metar.observed_at ? `${dayTime(metar.observed_at)} UTC` : "–"),
+    fact("Observed", metar.observed_at ? bothDayTimes(metar.observed_at) : "–"),
     fact("Wind (true)", windText(wind), wind?.sector_from_deg != null
       ? `Varying ${degrees(wind.sector_from_deg)} to ${degrees(wind.sector_to_deg)}` : ""),
     fact("Visibility", visibilityText(visibility), visibility
@@ -146,7 +146,8 @@ function renderConditions({ metar, raw }) {
 function renderForecast({ taf, raw }) {
   $("raw-taf").textContent = raw.taf ? raw.taf.replace(/ (?=(BECMG|FM\d{6}|PROB\d\d|(?<!PROB\d\d )TEMPO)\b)/g, "\n  ") : "No current TAF";
   const rows = (taf?.periods ?? []).map((period) => {
-    const { name, times, weather } = periodText(period);
+    const { name, weather } = periodText(period);
+    const times = period.valid_from ? bothRange(period.valid_from, period.valid_to) : "–";
     return el("tr", {},
       el("td", {}, el("strong", { text: name }), el("br"), times),
       el("td", { text: windText(period.wind) }),
@@ -168,11 +169,11 @@ function renderTrend(taf) {
   const items = state.timeline.periods.map(({ level, from, to }) => {
     const swatch = el("i");
     swatch.dataset.level = level;
-    return el("li", {}, swatch, `${names[level]}: ${dayTime(from)} to ${dayTime(to)} UTC`);
+    return el("li", {}, swatch, `${names[level]}: ${bothRange(from, to)}`);
   });
   if (!items.length) items.push(el("li", { text: "No period below IFR or CAT I minima." }));
   if (state.timeline.end - state.timeline.start < 24 * 3600 * 1000) {
-    items.push(el("li", { text: `This forecast ends at ${dayTime(state.timeline.end)} UTC.` }));
+    items.push(el("li", { text: `This forecast ends at ${bothDayTimes(state.timeline.end)}.` }));
   }
   $("taf-minima").replaceChildren(...items);
 }
@@ -389,14 +390,13 @@ function renderOutlook(timeline) {
   $("outlook-low").textContent = low ? metres(low.meters) : "–";
   const hours = timeline && Math.round((timeline.end - timeline.start) / 3600000);
   $("outlook-note").textContent = low ? `lowest in the next ${hours} hours` : "No visibility in the current forecast";
-  $("outlook-span").textContent = timeline ? `To ${dayTime(timeline.end).slice(-5)} UTC` : "No TAF";
+  $("outlook-span").textContent = timeline ? `To ${bothTimes(timeline.end)}` : "No TAF";
   $("outlook-bars").replaceChildren(...blocks.map((block) => {
     const text = block.meters == null ? "No data" : block.meters >= 1000 ? `${Math.round(block.meters / 100) / 10} km` : `${block.meters} m`;
     const bar = el("i");
     bar.style.height = `${block.meters == null ? 0 : Math.sqrt(block.meters / 10000) * 100}%`;
-    const time = dayTime(block.from).slice(-5);
-    const item = el("li", { className: block === low ? "low" : "" }, el("div", {}, el("b", { text }), bar), el("span", { text: time.slice(0, 2) }));
-    item.setAttribute("aria-label", `From ${time} UTC: ${text}`);
+    const item = el("li", { className: block === low ? "low" : "" }, el("div", {}, el("b", { text }), bar), el("span", { text: indiaTime(block.from) }));
+    item.setAttribute("aria-label", `From ${bothTimes(block.from)}: ${text}`);
     return item;
   }));
 }
@@ -465,7 +465,7 @@ function hoverCard(airport, station) {
     el("span", { text: `QNH: ${station.qnh_hpa == null ? "–" : `${station.qnh_hpa} hPa`}` }),
   );
   if (station.observed_at) {
-    card.append(el("span", { className: "muted", text: `${$("sample-toggle").checked ? "Sample" : "Observed"} ${dayTime(station.observed_at)} UTC` }));
+    card.append(el("span", { className: "muted", text: `${$("sample-toggle").checked ? "Sample" : "Observed"} ${bothDayTimes(station.observed_at)}` }));
   }
   return card;
 }
@@ -752,7 +752,7 @@ async function checkFlight() {
     const { stations, aircraft } = context;
     const names = {
       aircraft: aircraft.name, departure: `Leaving ${stations.departure.airport.city}`,
-      destination: `Arriving ${stations.destination.airport.city}, about ${dayTime(result.eta).slice(-5)} UTC`,
+      destination: `Arriving ${stations.destination.airport.city}, about ${bothTimes(result.eta)}`,
       alternate: `Alternate ${stations.alternate.airport.city}${plan.alternate_auto_selected ? ", chosen for you" : ""}`,
     };
     const [label, tone, text] = VERDICTS[result.level];
@@ -762,7 +762,7 @@ async function checkFlight() {
       badge.dataset.tone = VERDICTS[check.level][1];
       return el("li", {}, badge, el("div", {},
         el("strong", { text: names[check.role] }), el("span", { className: "visually-hidden", text: ` (${VERDICTS[check.level][0]}): ` }),
-        el("p", { text: `${check.reasons.join(" ")}${check.longer ? ` From the longer forecast issued ${dayTime(check.longer)} UTC.` : ""}` })));
+        el("p", { text: `${check.reasons.join(" ")}${check.longer ? ` From the longer forecast issued ${bothDayTimes(check.longer)}.` : ""}` })));
     }));
   } catch (error) {
     if (request !== state.checkRequest) return;
@@ -855,8 +855,8 @@ function alternateRow(item) {
       el("small", { text: visibilityText(conditions.visibility) }),
       el("small", { text: conditions.ceiling_ft_agl == null ? "No ceiling" : `Ceiling ${feet(conditions.ceiling_ft_agl)}` }));
   } else weather.textContent = "–";
-  const arrival = el("td", { text: item.arrival_at ? `${dayTime(item.arrival_at).slice(-5)} UTC` : "–" });
-  if (item.basis) arrival.append(el("small", { text: item.longer_forecast_at ? `Longer forecast, ${dayTime(item.longer_forecast_at)} UTC` : item.basis === "forecast" ? "Forecast" : "Current report" }));
+  const arrival = el("td", { text: item.arrival_at ? bothTimes(item.arrival_at) : "–" });
+  if (item.basis) arrival.append(el("small", { text: item.longer_forecast_at ? `Longer forecast, issued ${bothDayTimes(item.longer_forecast_at)}` : item.basis === "forecast" ? "Forecast" : "Current report" }));
   const runway = el("td", { text: item.runway ?? "–" });
   if (item.runway) {
     runway.append(el("small", { text: `Crosswind ${item.crosswind_kt} kt` }),
@@ -894,7 +894,7 @@ async function submitAlternates(event) {
     if (request !== state.alternatesRequest) return;
     const count = body.alternates.filter((item) => item.status === "suitable").length;
     $("alternates-summary").textContent = body.alternates.length
-      ? `${count} of ${body.alternates.length} airports within ${body.max_distance_nm} NM of ${body.destination} are suitable for an arrival at ${body.destination} about ${dayTime(body.destination_arrival_at).slice(-5)} UTC, using ${body.source !== "live" ? "sample" : body.delayed_since ? "the last real" : "live"} weather${departure && departure.icao !== body.destination ? ` and leaving out departure ${departure.icao}` : ""}.`
+      ? `${count} of ${body.alternates.length} airports within ${body.max_distance_nm} NM of ${body.destination} are suitable for an arrival at ${body.destination} about ${bothTimes(body.destination_arrival_at)}, using ${body.source !== "live" ? "sample" : body.delayed_since ? "the last real" : "live"} weather${departure && departure.icao !== body.destination ? ` and leaving out departure ${departure.icao}` : ""}.`
       : `No airport in the dataset is within ${body.max_distance_nm} NM of ${body.destination}.`;
     $("alternates-table").tBodies[0].replaceChildren(...body.alternates.map(alternateRow));
     $("alternates-table").hidden = !body.alternates.length;
@@ -938,7 +938,7 @@ function toggleTheme() {
 }
 
 function showClock() {
-  $("clock").textContent = `${new Date().toISOString().slice(11, 16)} UTC`;
+  $("clock").textContent = bothTimes(Date.now());
 }
 
 /** Each section is a page of its own, chosen by the address hash so that links and the back button work. */

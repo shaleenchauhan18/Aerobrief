@@ -1,4 +1,4 @@
-import { leaveText } from "../frontend/format.js";
+import { bothRange, bothTimes, leaveText } from "../frontend/format.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -281,6 +281,13 @@ test("hours from an earlier, longer forecast are marked", () => {
   assert.deepEqual(at(4).checks.map(({ longer }) => Boolean(longer)), [false, false, true, true]);
   assert.equal(at(8).checks[1].longer, "2026-12-22T05:00:00Z");
   assert.equal(at(8).level, "go");
+});
+
+test("times show both zones and the Indian day", () => {
+  assert.equal(bothTimes("2026-12-22T21:28:00Z"), "02:58 IST (21:28 UTC)");
+  assert.equal(bothRange("2026-12-23T00:00:00Z", "2026-12-23T06:00:00Z"), "23 Dec 05:30 to 11:30 IST (00:00 to 06:00 UTC)");
+  assert.equal(bothRange("2026-12-22T15:00:00Z", "2026-12-23T00:00:00Z"), "22 Dec 20:30 to 23 Dec 05:30 IST (15:00 to 00:00 UTC)");
+  assert.match(bothRange("2026-12-22T15:00:00Z", null), /^22 Dec 20:30 IST/);
 });
 
 test("departure times show the Indian day", () => {

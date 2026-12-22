@@ -350,6 +350,7 @@ footer strong { color: var(--ink); font-weight: 400; }
   .stop { min-height: 0; }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .route-map { min-height: 470px; }
+  .capsules li { font-size: .75rem; }
   .hours { grid-auto-flow: row; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
   .verdict, .checks { grid-template-columns: minmax(0, 1fr); }
   .fuel-block { grid-template-columns: minmax(0, 1fr); }

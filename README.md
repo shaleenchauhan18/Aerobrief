@@ -28,6 +28,7 @@ AeroBrief brings those answers together, shows how each was reached, and exports
 - **Network status:** how many of the 16 airports are VFR, MVFR, IFR and LIFR now.
 - **Fuel planner:** Cessna 172S, Airbus A320 and Boeing 737-800, with alternate and reserve fuel.
 - **Alternate finder:** airports within 250 NM ranked by distance and the weather forecast for when the flight would get there.
+- **Indian time beside UTC:** on every page. The PDF brief and coded reports stay in UTC.
 - **Forecast charts:** 24 hours of visibility and wind, shaded below IFR and CAT I minima.
 - **Calculators:** top of descent, true airspeed and wind correction angle.
 - **Dispatch brief:** printable PDF with the route, weather, runway wind, fuel and risk alerts.

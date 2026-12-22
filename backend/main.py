@@ -263,6 +263,13 @@ def sample_briefing(airport: dict, notice: str) -> dict:
     return build_briefing(airport, sample["metar"], sample["taf"], "sample", [notice])
 
 
+INDIA_OFFSET = timedelta(hours=5, minutes=30)
+
+
+def both_times(time: datetime) -> str:
+    return f"{time + INDIA_OFFSET:%H:%M} IST ({time:%H:%M} UTC)"
+
+
 def has_expired(raw_taf: str) -> bool:
     try:
         valid_to = decode_taf(raw_taf).valid_to
@@ -290,7 +297,7 @@ async def load_weather(airport: dict) -> tuple[dict, float]:
         metars, delayed_since = recalled
         ttl = FALLBACK_TTL
         notices.append(
-            f"The weather service is not responding. Showing the last real report, received at {delayed_since:%H:%M} UTC."
+            f"The weather service is not responding. Showing the last real report, received at {both_times(delayed_since)}."
         )
 
     if isinstance(tafs, UpstreamError):
@@ -299,7 +306,7 @@ async def load_weather(airport: dict) -> tuple[dict, float]:
         tafs = {}
         if recalled and icao in recalled[0] and not has_expired(recalled[0][icao]):
             tafs = recalled[0]
-            notices.append(f"The forecast is the last one received, at {recalled[1]:%H:%M} UTC.")
+            notices.append(f"The forecast is the last one received, at {both_times(recalled[1])}.")
         else:
             notices.append("The TAF service is unreachable; showing the METAR only.")
     elif icao not in tafs:

@@ -360,7 +360,7 @@ def test_an_outage_shows_the_last_real_report(client, upstream):
     upstream.metar = upstream.taf = httpx.ReadTimeout("slow")
     body = client.get("/api/weather/VIDP").json()
     assert body["source"] == "live" and body["raw"] == real["raw"] and body["delayed_since"]
-    assert "last real report" in body["notices"][0] and "forecast" in body["notices"][1]
+    assert "last real report" in body["notices"][0] and " IST (" in body["notices"][0] and "forecast" in body["notices"][1]
     assert client.get("/api/weather/VABB").json()["source"] == "sample"
 
 

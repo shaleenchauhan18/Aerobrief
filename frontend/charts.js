@@ -1,3 +1,5 @@
+import { bothDayTimes, bothRange, indiaTime } from "./format.js";
+
 const charts = {};
 const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -211,8 +213,6 @@ const minimaLines = {
   },
 };
 
-const utc = (time, options) => new Date(time).toLocaleString("en-GB", { timeZone: "UTC", ...options });
-
 function trendOptions(title, unit, timeline, yMax) {
   const options = baseOptions(title, unit, true);
   const { x, y } = options.scales;
@@ -226,7 +226,7 @@ function trendOptions(title, unit, timeline, yMax) {
   });
   options.interaction = { mode: "index", intersect: false };
   options.plugins.tooltip.callbacks.title = ([item]) =>
-    item && `${utc(item.parsed.x, { day: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(", ", " ")} UTC`;
+    item && bothDayTimes(item.parsed.x);
   options.scales = {
     x: {
       ...y, type: "linear", offset: false, grid: { display: false, offset: false }, min: timeline.start, max: timeline.end,
@@ -235,7 +235,8 @@ function trendOptions(title, unit, timeline, yMax) {
         for (let t = Math.ceil(timeline.start / (3 * HOUR)) * 3 * HOUR; t <= timeline.end; t += 3 * HOUR) ticks.push({ value: t });
         axis.ticks = ticks;
       },
-      ticks: { ...y.ticks, maxRotation: 0, callback: (value) => utc(value, { hour: "2-digit", minute: "2-digit" }) },
+      ticks: { ...y.ticks, maxRotation: 0, callback: (value) => indiaTime(value) },
+      title: { display: true, text: "Indian time", color: y.ticks.color, font: y.ticks.font },
     },
     y: { ...x, beginAtZero: true, ...yMax },
   };
@@ -274,7 +275,7 @@ export function drawTafCharts(timeline) {
     options.plugins.legend.labels = { ...options.plugins.legend.labels, pointStyle: "rectRounded", pointStyleWidth: 10 };
     options.plugins.tooltip.callbacks.title = ([item]) => {
       const hour = hours[item?.dataIndex];
-      return hour && `${utc(hour.from, { hour: "2-digit", minute: "2-digit" })} to ${utc(hour.to, { hour: "2-digit", minute: "2-digit" })} UTC`;
+      return hour && bothRange(hour.from, hour.to);
     };
   }
   draw("taf-wind-chart", hasWind ? {
