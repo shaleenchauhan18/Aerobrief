@@ -90,7 +90,11 @@ def test_samples_cover_every_airport(client):
 
 
 def test_overview(client, upstream):
-    assert client.get("/api/overview").json() == {"source": "live", "categories": {"VIDP": "IFR"}}
+    body = client.get("/api/overview").json()
+    assert body["source"] == "live" and set(body["stations"]) == {"VIDP"}
+    station = body["stations"]["VIDP"]
+    assert station["flight_category"] == "IFR" and station["qnh_hpa"] == 1016
+    assert station["wind"]["speed_kt"] == 6 and station["visibility"]["meters"] == 2300
     main.cache.clear()
     upstream.metar = httpx.ReadTimeout("slow")
     assert client.get("/api/overview").json()["source"] == "sample"
@@ -114,6 +118,45 @@ def test_flight_plan(client):
 ])
 def test_flight_plan_rejections(client, changes, status):
     assert plan(client, **changes).status_code == status
+
+
+NETWORK = """METAR VIDP 220700Z 16006KT 2300 HZ FEW100 23/11 Q1016 NOSIG
+METAR VIJP 220700Z 27008KT 6000 NSC 24/09 Q1017 NOSIG
+METAR VIGR 220630Z 24005KT 0800 FG 12/12 Q1019
+"""
+
+
+def alternates(client, **changes):
+    body = {"destination": "VIDP", "crosswind_limit_kt": 38, "aircraft": "A320"}
+    return client.post("/api/route/alternates", json={**body, **changes})
+
+
+def test_alternates_rank_live_weather_in_one_request(client, upstream):
+    upstream.metar = httpx.Response(200, text=NETWORK)
+    body = alternates(client).json()
+    status = {a["icao"]: a["status"] for a in body["alternates"]}
+    assert body["source"] == "live" and body["alternates"][0]["icao"] == "VIJP"
+    assert status == {"VIJP": "suitable", "VIAR": "unknown", "VILK": "unknown", "VIGR": "unsuitable"}
+    assert all(a["distance_nm"] <= 250 for a in body["alternates"])
+    client.get("/api/overview")
+    assert upstream.calls == 1
+
+
+def test_alternates_options(client, upstream):
+    upstream.metar = httpx.ReadTimeout("slow")
+    assert alternates(client).json()["source"] == "sample"
+    codes = {a["icao"] for a in alternates(client, departure="VIJP").json()["alternates"]}
+    assert "VIJP" not in codes and "VIDP" not in codes
+    assert alternates(client, destination="VAGO", sample=True).json()["destination"] == "VOGO"
+    assert alternates(client, destination="VECC").json()["alternates"] == []
+
+
+@pytest.mark.parametrize("changes, status", [
+    ({"destination": "ZZZZ"}, 404), ({"destination": "VI"}, 422), ({"crosswind_limit_kt": 0}, 422),
+    ({"max_distance_nm": 400}, 422), ({"departure": "ZZZZ"}, 404), ({"aircraft": "B747"}, 422),
+])
+def test_alternates_rejections(client, changes, status):
+    assert alternates(client, **changes).status_code == status
 
 
 def test_docs_and_health(client):

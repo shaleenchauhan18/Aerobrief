@@ -6,7 +6,8 @@ import pytest
 
 from backend.calculations import (
     AIRCRAFT, airport_distance_nm, analyse_atmosphere, analyse_runways, cloud_base_agl,
-    density_altitude, nearest_alternate, plan_flight, pressure_altitude, wind_components,
+    assess_alternate, density_altitude, nearest_alternate, plan_flight, pressure_altitude,
+    rank_alternates, wind_components,
 )
 from backend.metar_parser import Wind, decode_metar
 
@@ -115,6 +116,42 @@ def test_limits_and_payload_effect():
 
 def test_reserve_times():
     assert {k: a.reserve_minutes for k, a in AIRCRAFT.items()} == {"C172": 45, "A320": 30, "B738": 30}
+
+
+def alternate(body, limit=38, min_runway=6500, distance=100):
+    airport = {"icao": "TEST", "name": "Test", "city": "Test",
+               "runways": [strip("09", 90, "27", ils=(None, "CAT I"))]}
+    metar = decode_metar(f"METAR VIDP 220700Z {body} 20/10 Q1013") if body else None
+    return assess_alternate(airport, distance, metar, limit, min_runway)
+
+
+@pytest.mark.parametrize("body, status", [
+    ("27010KT 1500 HZ NSC", "suitable"), ("27010KT 1400 HZ NSC", "unsuitable"),
+    ("27010KT 5000 BKN004", "suitable"), ("27010KT 5000 BKN003", "unsuitable"),
+    ("09020KT 2900 HZ NSC", "unsuitable"), ("09020KT 3000 HZ NSC", "suitable"),
+    ("18030G40KT CAVOK", "unsuitable"), ("18030G38KT CAVOK", "suitable"),
+    ("27010KT NSC", "unknown"), (None, "unknown"),
+])
+def test_alternate_suitability(body, status):
+    assert alternate(body)["status"] == status
+
+
+def test_alternate_runway_choice_and_limits():
+    assert alternate("09005KT CAVOK")["runway"] == "27"
+    assert alternate("09015KT CAVOK")["runway"] == "09"
+    assert alternate("18020KT CAVOK", limit=15)["status"] == "unsuitable"
+    assert alternate("27010KT CAVOK", min_runway=12000)["status"] == "unsuitable"
+    assert alternate("27010KT 3000 TSRA BKN020")["cautions"] == ["Thunderstorm with rain reported"]
+
+
+def test_ranking_weighs_distance_and_weather():
+    near = alternate("27010KT CAVOK", distance=50)["score"]
+    assert near > alternate("27010KT CAVOK", distance=200)["score"]
+    assert near > alternate("27010KT 2000 HZ NSC", distance=50)["score"]
+    clear = decode_metar("METAR VIDP 220700Z 27005KT CAVOK 20/10 Q1013")
+    ranked = rank_alternates(BY_ICAO["VIDP"], AIRPORTS, {i: clear for i in BY_ICAO}, 38, 6500)
+    scores = [r["score"] for r in ranked]
+    assert scores == sorted(scores, reverse=True) and len(ranked) == 4
 
 
 def test_dataset():

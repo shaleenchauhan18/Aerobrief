@@ -14,9 +14,10 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from .cache import TTLCache
 from .calculations import (
-    AIRCRAFT, aircraft_presets, analyse_atmosphere, analyse_runways, nearest_alternate, plan_flight,
+    AIRCRAFT, ALTERNATE_MINIMA, MAX_ALTERNATE_DISTANCE_NM, aircraft_presets, analyse_atmosphere,
+    analyse_runways, nearest_alternate, plan_flight, rank_alternates,
 )
-from .metar_parser import decode_metar, decode_taf
+from .metar_parser import DecodedMetar, decode_metar, decode_taf
 
 ROOT = FilePath(__file__).resolve().parent
 API_BASE = "https://aviationweather.gov/api/data"
@@ -51,6 +52,17 @@ class FlightPlanRequest(BaseModel):
     payload_kg: float = Field(ge=0, le=100000)
 
 
+class AlternatesRequest(BaseModel):
+    destination: Icao
+    crosswind_limit_kt: float = Field(gt=0, le=60)
+    departure: Icao | None = Field(None, description="Excluded from the results")
+    aircraft: Literal["C172", "A320", "B738"] | None = Field(
+        None, description="Applies this aircraft's minimum runway length"
+    )
+    max_distance_nm: float = Field(MAX_ALTERNATE_DISTANCE_NM, gt=0, le=MAX_ALTERNATE_DISTANCE_NM)
+    sample: bool = False
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
@@ -61,7 +73,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="AeroBrief",
     description="Live flight dispatch, METAR/TAF decoding and approach minima. Not for operational use.",
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -159,25 +171,36 @@ async def load_weather(airport: dict) -> tuple[dict, float]:
     return build_briefing(airport, metars.get(icao), tafs.get(icao), "live", notices), ttl
 
 
-async def load_overview() -> tuple[dict, float]:
+async def load_network() -> tuple[dict, float]:
     try:
         reports = await fetch_reports("metar", [airport["icao"] for airport in AIRPORTS])
         source, ttl = "live", LIVE_TTL
     except UpstreamError as error:
-        logger.warning("Overview: %s", error)
-        reports = {icao: sample["metar"] for icao, sample in SAMPLES.items()}
-        source, ttl = "sample", FALLBACK_TTL
-    return {"source": source, "categories": categorise(reports)}, ttl
+        logger.warning("Network: %s", error)
+        return sample_network(), FALLBACK_TTL
+    return {"source": source, "reports": decode_reports(reports)}, ttl
 
 
-def categorise(reports: dict[str, str]) -> dict[str, str | None]:
-    categories = {}
-    for icao, raw in reports.items():
+def sample_network() -> dict:
+    reports = {icao: sample["metar"] for icao, sample in SAMPLES.items()}
+    return {"source": "sample", "reports": decode_reports(reports)}
+
+
+def decode_reports(raw_reports: dict[str, str]) -> dict[str, DecodedMetar]:
+    decoded = {}
+    for icao, raw in raw_reports.items():
         try:
-            categories[icao] = decode_metar(raw).flight_category
+            decoded[icao] = decode_metar(raw)
         except ValueError:
-            categories[icao] = None
-    return categories
+            logger.exception("Could not decode METAR %r", raw)
+    return decoded
+
+
+async def network_weather(sample: bool) -> dict:
+    if sample:
+        return sample_network()
+    network, _ = await cache.get_or_load("network", load_network)
+    return network
 
 
 @app.get("/api/health", tags=["system"])
@@ -195,13 +218,22 @@ async def aircraft() -> list[dict]:
     return aircraft_presets()
 
 
-@app.get("/api/overview", tags=["weather"], summary="Flight category for every airport")
+@app.get("/api/overview", tags=["weather"], summary="Current conditions at every airport")
 async def overview(sample: bool = False) -> dict:
-    if sample:
-        reports = {icao: entry["metar"] for icao, entry in SAMPLES.items()}
-        return {"source": "sample", "categories": categorise(reports)}
-    result, _ = await cache.get_or_load("overview", load_overview)
-    return result
+    network = await network_weather(sample)
+    return {
+        "source": network["source"],
+        "stations": {
+            icao: {
+                "flight_category": metar.flight_category,
+                "wind": metar.wind,
+                "visibility": metar.visibility,
+                "qnh_hpa": metar.qnh_hpa,
+                "observed_at": metar.observed_at,
+            }
+            for icao, metar in network["reports"].items()
+        },
+    }
 
 
 @app.get("/api/weather/{icao}", tags=["weather"], summary="Raw and decoded weather with analysis")
@@ -241,6 +273,26 @@ async def flight_plan(request: FlightPlanRequest) -> dict:
         preset, departure, destination, alternate, request.altitude_ft, request.payload_kg
     )
     return {**result, "alternate_auto_selected": request.alternate is None}
+
+
+@app.post("/api/route/alternates", tags=["planning"], summary="Ranked alternates near a destination")
+async def route_alternates(request: AlternatesRequest) -> dict:
+    destination = find_airport(request.destination)
+    exclude = frozenset({find_airport(request.departure)["icao"]} if request.departure else ())
+    network = await network_weather(request.sample)
+    alternates = rank_alternates(
+        destination, AIRPORTS, network["reports"], request.crosswind_limit_kt,
+        AIRCRAFT[request.aircraft].min_runway_ft if request.aircraft else 0,
+        request.max_distance_nm, exclude,
+    )
+    return {
+        "destination": destination["icao"],
+        "source": network["source"],
+        "crosswind_limit_kt": request.crosswind_limit_kt,
+        "max_distance_nm": request.max_distance_nm,
+        "minima": {"with_ils": ALTERNATE_MINIMA[True], "without_ils": ALTERNATE_MINIMA[False]},
+        "alternates": alternates,
+    }
 
 
 app.mount("/", StaticFiles(directory=ROOT.parent / "frontend", html=True), name="frontend")

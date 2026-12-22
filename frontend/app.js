@@ -1,4 +1,5 @@
-import { drawFuelChart, drawWindChart, FUEL_LABELS } from "./charts.js";
+import { buildTafTimeline, drawFuelChart, drawTafCharts, drawWindChart, FUEL_LABELS } from "./charts.js";
+import { initE6B } from "./e6b.js";
 import { degrees, WindRose } from "./windrose.js";
 
 const REFRESH_MS = 5 * 60 * 1000;
@@ -8,7 +9,7 @@ const RISK_TONE = { LOW: "good", MODERATE: "warn", HIGH: "bad", SEVERE: "severe"
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  airports: [], aircraft: [], briefing: null, runway: null, plan: null, categories: {}, request: null,
+  airports: [], aircraft: [], briefing: null, runway: null, plan: null, timeline: null, stations: {}, request: null, alternatesRequest: 0,
 };
 const rose = new WindRose($("windrose"));
 let network = null;
@@ -137,6 +138,25 @@ function renderForecast({ taf, raw }) {
   });
   if (!rows.length) rows.push(el("tr", {}, el("td", { colSpan: 4, text: "No forecast periods available." })));
   $("taf-table").tBodies[0].replaceChildren(...rows);
+  renderTrend(taf);
+}
+
+function renderTrend(taf) {
+  state.timeline = buildTafTimeline(taf);
+  $("taf-trend").hidden = !state.timeline;
+  drawTafCharts(state.timeline);
+  if (!state.timeline) return;
+  const names = { ifr: "IFR conditions", cat1: "Below CAT I minima" };
+  const items = state.timeline.periods.map(({ level, from, to }) => {
+    const swatch = el("i");
+    swatch.dataset.level = level;
+    return el("li", {}, swatch, `${names[level]}: ${dayTime(from)} to ${dayTime(to)} UTC`);
+  });
+  if (!items.length) items.push(el("li", { text: "No period below IFR or CAT I minima." }));
+  if (state.timeline.end - state.timeline.start < 24 * 3600 * 1000) {
+    items.push(el("li", { text: `This forecast ends at ${dayTime(state.timeline.end)} UTC.` }));
+  }
+  $("taf-minima").replaceChildren(...items);
 }
 
 function currentAircraft() {
@@ -248,7 +268,7 @@ async function loadBriefing() {
 async function loadOverview() {
   try {
     const sample = $("sample-toggle").checked;
-    state.categories = (await api(`/api/overview${sample ? "?sample=true" : ""}`)).categories;
+    state.stations = (await api(`/api/overview${sample ? "?sample=true" : ""}`)).stations;
     updateMarkers();
   } catch (error) {
     console.warn("Overview unavailable:", error.message);
@@ -270,8 +290,32 @@ function buildMap() {
       .addTo(map).bindTooltip("").on("click", () => selectAirport(airport.icao));
     return [airport.icao, marker];
   }));
-  map.fitBounds(state.airports.map((a) => [a.latitude, a.longitude]), { padding: [16, 16] });
   network = { map, markers, route: null };
+  showAllAirports();
+}
+
+function showAllAirports() {
+  network?.map.fitBounds(state.airports.map((a) => [a.latitude, a.longitude]), { padding: [16, 16] });
+}
+
+function hoverCard(airport, station) {
+  const card = el("div", { className: "hover-card" }, el("strong", { text: `${airport.icao} ${airport.city}` }));
+  if (!station) {
+    card.append(el("span", { text: "No current METAR" }));
+    return card;
+  }
+  const category = el("strong", { text: station.flight_category ?? "Category unknown" });
+  category.dataset.tone = CATEGORY_TONE[station.flight_category] ?? "unknown";
+  card.append(
+    category,
+    el("span", { text: `Wind: ${windText(station.wind)}` }),
+    el("span", { text: `Visibility: ${visibilityText(station.visibility)}` }),
+    el("span", { text: `QNH: ${station.qnh_hpa == null ? "–" : `${station.qnh_hpa} hPa`}` }),
+  );
+  if (station.observed_at) {
+    card.append(el("span", { className: "muted", text: `${$("sample-toggle").checked ? "Sample" : "Observed"} ${dayTime(station.observed_at)} UTC` }));
+  }
+  return card;
 }
 
 function updateMarkers() {
@@ -279,27 +323,57 @@ function updateMarkers() {
   const style = getComputedStyle(document.documentElement);
   const color = (name) => style.getPropertyValue(`--${name}`).trim();
   for (const airport of state.airports) {
-    const category = state.categories[airport.icao];
+    const station = state.stations[airport.icao];
     const selected = airport.icao === $("airport-select").value;
     const marker = network.markers[airport.icao];
-    marker.setStyle({ radius: selected ? 10 : 7, color: selected ? color("ink") : color("surface"), fillColor: color(CATEGORY_TONE[category] ?? "unknown") });
+    marker.setStyle({ radius: selected ? 10 : 7, color: selected ? color("ink") : color("surface"), fillColor: color(CATEGORY_TONE[station?.flight_category] ?? "unknown") });
     marker.setRadius(selected ? 10 : 7);
-    marker.setTooltipContent(`${airport.icao} ${airport.city}: ${category ?? "no report"}`);
+    marker.setTooltipContent(hoverCard(airport, station));
   }
 }
 
-function drawRoute(plan) {
+function findAirport(code) {
+  const icao = code.trim().toUpperCase();
+  return state.airports.find((airport) => airport.icao === icao || airport.aliases.includes(icao));
+}
+
+/** Points along the shortest path between two airports, by spherical interpolation. */
+function greatCircle(from, to, steps = 64) {
+  const vector = ({ latitude, longitude }) => {
+    const [lat, lon] = [latitude, longitude].map((value) => (value * Math.PI) / 180);
+    return [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)];
+  };
+  const [a, b] = [vector(from), vector(to)];
+  const angle = Math.acos(Math.min(1, a.reduce((sum, value, i) => sum + value * b[i], 0)));
+  return Array.from({ length: steps + 1 }, (_, step) => {
+    const t = step / steps;
+    const [x, y, z] = a.map((value, i) =>
+      (Math.sin((1 - t) * angle) * value + Math.sin(t * angle) * b[i]) / Math.sin(angle));
+    return [Math.atan2(z, Math.hypot(x, y)), Math.atan2(y, x)].map((value) => (value * 180) / Math.PI);
+  });
+}
+
+function drawRoute({ fit = false } = {}) {
+  const fields = $("planner").elements;
+  const departure = findAirport(fields.departure.value);
+  const destination = findAirport(fields.destination.value);
+  const alternate = findAirport(state.plan?.alternate ?? fields.alternate.value);
+  const valid = departure && destination && departure !== destination;
+  $("route-summary").textContent = !valid ? "Enter departure and destination in the fuel planner to draw a route."
+    : `${departure.icao} to ${destination.icao}${alternate && alternate !== destination ? `, alternate ${alternate.icao} (dashed)` : ""}`;
   if (!network) return;
   network.route?.remove();
-  const at = (icao) => {
-    const airport = state.airports.find((a) => a.icao === icao);
-    return [airport.latitude, airport.longitude];
-  };
+  network.route = null;
+  if (!valid) return;
   const color = getComputedStyle(document.documentElement).getPropertyValue("--series-1").trim();
-  network.route = L.layerGroup([
-    L.polyline([at(plan.departure), at(plan.destination)], { color, weight: 3, interactive: false }),
-    L.polyline([at(plan.destination), at(plan.alternate)], { color, weight: 2, dashArray: "6 6", interactive: false }),
-  ]).addTo(network.map);
+  const path = greatCircle(departure, destination);
+  const layers = [L.polyline(path, { color, weight: 3, interactive: false })];
+  if (alternate && alternate !== destination) {
+    layers.push(L.polyline(greatCircle(destination, alternate), { color, weight: 2, dashArray: "6 6", interactive: false }));
+  }
+  network.route = L.featureGroup(layers).addTo(network.map);
+  for (const marker of Object.values(network.markers)) marker.bringToFront();
+  if (fit) network.map.fitBounds(network.route.getBounds(), { padding: [40, 40] });
 }
 
 function selectAirport(icao) {
@@ -336,7 +410,7 @@ function renderPlan(plan) {
   $("plan-notes").replaceChildren(...plan.notes.map((text) => el("li", { text: `${text}.` })));
   $("plan-result").hidden = false;
   drawFuelChart(plan.fuel_kg);
-  drawRoute(plan);
+  drawRoute({ fit: true });
 }
 
 async function submitPlan(event) {
@@ -376,7 +450,88 @@ async function submitPlan(event) {
 function clearPlan() {
   state.plan = null;
   $("plan-result").hidden = true;
-  network?.route?.remove();
+  drawRoute();
+}
+
+function clearAlternates() {
+  state.alternatesRequest += 1;
+  $("alternates-result").hidden = true;
+  $("alternates-error").hidden = true;
+}
+
+function alternateRow(item) {
+  const { metar } = item;
+  const label = { suitable: "Suitable", unsuitable: "Not suitable", unknown: "Unknown" }[item.status];
+  const verdict = el("strong", { text: item.status === "suitable" ? `${label}, ${item.score}/100` : label });
+  verdict.dataset.tone = { suitable: "good", unsuitable: "bad", unknown: "unknown" }[item.status];
+  const result = el("td", {}, verdict);
+  if (item.status === "suitable") result.append(el("small", { text: `Weather margin ${item.weather_margin_pct}%` }));
+  for (const text of [...item.reasons, ...item.cautions]) result.append(el("small", { text }));
+  if (item.status === "suitable") {
+    const use = el("button", { type: "button", className: "button", text: "Use" });
+    use.setAttribute("aria-label", `Use ${item.icao} as the alternate`);
+    use.addEventListener("click", () => {
+      const fields = $("planner").elements;
+      fields.destination.value = $("alternates-form").elements.destination.value.trim().toUpperCase();
+      fields.alternate.value = item.icao;
+      $("planner").requestSubmit();
+    });
+    result.append(use);
+  }
+  const weather = el("td", {});
+  if (metar) {
+    const category = el("strong", { text: item.flight_category ?? "–" });
+    category.dataset.tone = CATEGORY_TONE[item.flight_category] ?? "unknown";
+    weather.append(category,
+      el("small", { text: visibilityText(metar.visibility) }),
+      el("small", { text: metar.ceiling_ft_agl == null ? "No ceiling" : `Ceiling ${feet(metar.ceiling_ft_agl)}` }));
+  } else weather.textContent = "–";
+  const runway = el("td", { text: item.runway ?? "–" });
+  if (item.runway) {
+    runway.append(el("small", { text: `Crosswind ${item.crosswind_kt} kt` }),
+      el("small", { text: item.ils ? `${item.ils}${item.ils_verified ? "" : "*"}` : "No ILS listed" }));
+  }
+  return el("tr", {}, el("td", {}, el("strong", { text: item.icao }), el("small", { text: item.city })),
+    el("td", { text: `${item.distance_nm} NM` }), weather, runway, result);
+}
+
+async function submitAlternates(event) {
+  event.preventDefault();
+  const form = $("alternates-form");
+  const button = form.querySelector("button");
+  clearAlternates();
+  const request = state.alternatesRequest;
+  button.disabled = true;
+  try {
+    const { destination, limit } = Object.fromEntries(new FormData(form));
+    if (!/^[a-z]{4}$/i.test(destination.trim())) throw new Error("Enter a four-letter destination ICAO code, such as VIDP");
+    if (!(Number(limit) > 0 && Number(limit) <= 60)) throw new Error("Enter a crosswind limit between 1 and 60 kt");
+    const departure = findAirport($("planner").elements.departure.value);
+    const body = await api("/api/route/alternates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        destination, crosswind_limit_kt: Number(limit), aircraft: $("aircraft-select").value,
+        departure: departure?.icao ?? null, sample: $("sample-toggle").checked,
+      }),
+    });
+    if (request !== state.alternatesRequest) return;
+    const count = body.alternates.filter((item) => item.status === "suitable").length;
+    $("alternates-summary").textContent = body.alternates.length
+      ? `${count} of ${body.alternates.length} airports within ${body.max_distance_nm} NM of ${body.destination} are suitable, using ${body.source === "live" ? "live" : "sample"} weather${departure && departure.icao !== body.destination ? ` and leaving out departure ${departure.icao}` : ""}.`
+      : `No airport in the dataset is within ${body.max_distance_nm} NM of ${body.destination}.`;
+    $("alternates-table").tBodies[0].replaceChildren(...body.alternates.map(alternateRow));
+    $("alternates-table").hidden = !body.alternates.length;
+    const { with_ils: ils, without_ils: other } = body.minima;
+    $("alternates-note").textContent = `Planning minima: ${number(ils.visibility_m)} m and ${ils.ceiling_ft} ft with ILS, ${number(other.visibility_m)} m and ${number(other.ceiling_ft)} ft without. Score is half distance, half weather margin. Based on current METARs, not the forecast at arrival. * ILS unconfirmed.`;
+    $("alternates-result").hidden = false;
+  } catch (error) {
+    if (request !== state.alternatesRequest) return;
+    $("alternates-error").textContent = error.message;
+    $("alternates-error").hidden = false;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function applyAircraftDefaults() {
@@ -384,6 +539,8 @@ function applyAircraftDefaults() {
   const { altitude, payload } = $("planner").elements;
   altitude.value = aircraft.piston ? `${aircraft.default_altitude_ft} ft` : `FL${aircraft.default_altitude_ft / 100}`;
   payload.value = aircraft.default_payload_kg;
+  $("alternates-form").elements.limit.value = aircraft.crosswind_limit_kt;
+  clearAlternates();
   clearPlan();
 }
 
@@ -400,11 +557,12 @@ function toggleTheme() {
   try { localStorage.setItem("aerobrief-theme", theme); } catch { /* storage may be blocked */ }
   showTheme();
   updateMarkers();
-  if (state.briefing) drawWindChart(state.briefing.runway_analysis.runways);
-  if (state.plan) {
-    drawFuelChart(state.plan.fuel_kg);
-    drawRoute(state.plan);
+  if (state.briefing) {
+    drawWindChart(state.briefing.runway_analysis.runways);
+    drawTafCharts(state.timeline);
   }
+  if (state.plan) drawFuelChart(state.plan.fuel_kg);
+  drawRoute();
 }
 
 function refresh() {
@@ -430,11 +588,24 @@ async function start() {
   $("aircraft-select").value = "A320";
   $("planner").elements.departure.value = "VIDP";
   $("planner").elements.destination.value = "VABB";
-  applyAircraftDefaults();
+  $("alternates-form").elements.destination.value = "VABB";
   buildMap();
+  applyAircraftDefaults();
+  initE6B($("e6b"));
 
   $("airport-select").addEventListener("change", loadBriefing);
-  $("sample-toggle").addEventListener("change", refresh);
+  $("sample-toggle").addEventListener("change", () => {
+    clearAlternates();
+    refresh();
+  });
+  $("map-reset").addEventListener("click", showAllAirports);
+  $("alternates-form").addEventListener("submit", submitAlternates);
+  $("alternates-form").addEventListener("input", clearAlternates);
+  $("planner").addEventListener("input", (event) => {
+    if (event.target.name === "destination") $("alternates-form").elements.destination.value = event.target.value;
+    if (["departure", "destination"].includes(event.target.name)) clearAlternates();
+    clearPlan();
+  });
   $("refresh").addEventListener("click", refresh);
   $("planner").addEventListener("submit", submitPlan);
   $("aircraft-select").addEventListener("change", () => {

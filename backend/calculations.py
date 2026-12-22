@@ -8,6 +8,13 @@ FEET_PER_HPA = 27.0
 ISA_LAPSE_C_PER_1000FT = 1.98
 EARTH_RADIUS_NM = 3440.065
 CONTINGENCY_RATE = 0.05
+MAX_ALTERNATE_DISTANCE_NM = 250
+MAX_TAILWIND_KT = 10
+ALTERNATE_MINIMA = {
+    True: {"visibility_m": 1500, "ceiling_ft": 400},
+    False: {"visibility_m": 3000, "ceiling_ft": 1000},
+}
+FULL_MARGIN = {"visibility_m": 8000, "ceiling_ft": 3000}
 ILS_RANK = {None: 0, "CAT I": 1, "CAT II": 2, "CAT III": 3}
 REQUIRED_ILS_RANK = {"CAT I": 1, "LVP Alert": 1, "CAT II": 2, "CAT III": 3}
 
@@ -295,6 +302,117 @@ def nearest_alternate(
         and longest_runway_ft(airport) >= aircraft.min_runway_ft
     ]
     return min(candidates, key=lambda airport: airport_distance_nm(destination, airport))
+
+
+def _margin(value: float | None, minimum: float, full: float) -> float:
+    if value is None:
+        return 1.0
+    return max(0.0, min(1.0, (value - minimum) / (full - minimum)))
+
+
+def _landing_runway(rows: list[dict], crosswind_limit_kt: float, min_runway_ft: int) -> dict | None:
+    usable = [
+        row for row in rows
+        if row["length_ft"] >= min_runway_ft
+        and row["max_crosswind_kt"] is not None
+        and row["max_crosswind_kt"] <= crosswind_limit_kt
+        and (row["tailwind_kt"] or 0) <= MAX_TAILWIND_KT
+    ]
+    return max(
+        usable,
+        key=lambda row: (row["ils"] is not None, row["headwind_kt"] or 0, ILS_RANK[row["ils"]], row["length_ft"]),
+        default=None,
+    )
+
+
+def assess_alternate(
+    airport: dict, distance_nm: float, metar: DecodedMetar | None,
+    crosswind_limit_kt: float, min_runway_ft: int,
+    max_distance_nm: float = MAX_ALTERNATE_DISTANCE_NM,
+) -> dict:
+    result = {
+        "icao": airport["icao"], "name": airport["name"], "city": airport["city"],
+        "distance_nm": _tenth(distance_nm), "status": "unknown", "score": None,
+        "weather_margin_pct": None, "flight_category": None, "runway": None,
+        "crosswind_kt": None, "ils": None, "ils_verified": False, "minima": None,
+        "reasons": [], "cautions": [], "metar": metar,
+    }
+    if longest_runway_ft(airport) < min_runway_ft:
+        return {**result, "status": "unsuitable",
+                "reasons": [f"No runway of at least {min_runway_ft:,} ft"]}
+    if metar is None:
+        return {**result, "reasons": ["No current METAR"]}
+    result["flight_category"] = metar.flight_category
+    missing = [
+        name for name, value in (("wind", metar.wind), ("visibility", metar.visibility)) if value is None
+    ]
+    if missing:
+        return {**result, "reasons": [f"METAR does not report {' or '.join(missing)}"]}
+
+    rows = analyse_runways(airport["runways"], metar.wind, metar.ils_status)["runways"]
+    runway = _landing_runway(rows, crosswind_limit_kt, min_runway_ft)
+    reasons = []
+    if runway is None:
+        runway = min(
+            (row for row in rows if row["length_ft"] >= min_runway_ft),
+            key=lambda row: (row["max_crosswind_kt"], row["tailwind_kt"] or 0),
+        )
+        reasons.append(f"No runway within the {crosswind_limit_kt:g} kt crosswind limit")
+    minima = ALTERNATE_MINIMA[runway["ils"] is not None]
+    visibility, ceiling = metar.visibility.meters, metar.ceiling_ft_agl
+    if visibility < minima["visibility_m"]:
+        reasons.append(f"Visibility {visibility:,} m is below {minima['visibility_m']:,} m")
+    if ceiling is not None and ceiling < minima["ceiling_ft"]:
+        reasons.append(f"Ceiling {ceiling:,} ft is below {minima['ceiling_ft']:,} ft")
+
+    margin = min(
+        _margin(visibility, minima["visibility_m"], FULL_MARGIN["visibility_m"]),
+        _margin(ceiling, minima["ceiling_ft"], FULL_MARGIN["ceiling_ft"]),
+        max(0.0, 1 - runway["max_crosswind_kt"] / crosswind_limit_kt),
+    )
+    proximity = max(0.0, 1 - distance_nm / max_distance_nm)
+    cautions = [
+        f"{weather.description} reported" for weather in metar.weather
+        if not weather.recent and (weather.descriptor == "TS" or "FG" in weather.phenomena)
+    ]
+    return {
+        **result,
+        "status": "unsuitable" if reasons else "suitable",
+        "score": round(50 * proximity + 50 * margin),
+        "weather_margin_pct": round(100 * margin),
+        "runway": runway["runway"],
+        "crosswind_kt": runway["max_crosswind_kt"],
+        "ils": runway["ils"],
+        "ils_verified": runway["ils_verified"],
+        "minima": minima,
+        "reasons": reasons,
+        "cautions": cautions,
+    }
+
+
+def rank_alternates(
+    destination: dict, airports: list[dict], reports: dict[str, DecodedMetar],
+    crosswind_limit_kt: float, min_runway_ft: int = 0,
+    max_distance_nm: float = MAX_ALTERNATE_DISTANCE_NM, exclude: frozenset[str] = frozenset(),
+) -> list[dict]:
+    """Suitable airports first by score, then those without weather, then unsuitable ones by distance."""
+    results = []
+    for airport in airports:
+        if airport["icao"] == destination["icao"] or airport["icao"] in exclude:
+            continue
+        distance = airport_distance_nm(destination, airport)
+        if distance <= max_distance_nm:
+            results.append(assess_alternate(
+                airport, distance, reports.get(airport["icao"]),
+                crosswind_limit_kt, min_runway_ft, max_distance_nm,
+            ))
+    order = {"suitable": 0, "unknown": 1, "unsuitable": 2}
+    results.sort(key=lambda r: (
+        order[r["status"]],
+        -r["score"] if r["status"] == "suitable" else 0,
+        r["distance_nm"],
+    ))
+    return results
 
 
 def leg_profile(

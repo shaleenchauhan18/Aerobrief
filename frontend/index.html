@@ -51,6 +51,20 @@
       <ul id="notices" class="notices" hidden></ul>
     </section>
 
+    <section class="panel route-panel">
+      <div class="panel-head">
+        <h2>Route map</h2>
+        <p id="route-summary" class="muted"></p>
+        <button type="button" id="map-reset" class="button">Show all airports</button>
+      </div>
+      <div id="map" role="region" aria-label="Route map with airports coloured by flight category"></div>
+      <ul class="legend" aria-label="Flight category key">
+        <li><i data-category="VFR"></i>VFR</li><li><i data-category="MVFR"></i>MVFR</li>
+        <li><i data-category="IFR"></i>IFR</li><li><i data-category="LIFR"></i>LIFR</li>
+        <li><i></i>No report</li>
+      </ul>
+    </section>
+
     <div class="columns">
       <div class="column">
         <section class="panel">
@@ -66,18 +80,15 @@
             <thead><tr><th scope="col">Period (UTC)</th><th scope="col">Wind</th><th scope="col">Visibility</th><th scope="col">Weather and cloud</th></tr></thead>
             <tbody></tbody>
           </table></div>
+          <div id="taf-trend">
+            <h3>Next 24 hours</h3>
+            <div class="chart" id="taf-visibility-chart-box"><canvas id="taf-visibility-chart" role="img" aria-label="Forecast visibility; values are in the table above"></canvas></div>
+            <div class="chart" id="taf-wind-chart-box"><canvas id="taf-wind-chart" role="img" aria-label="Forecast wind speed and gusts; values are in the table above"></canvas></div>
+            <ul id="taf-minima" class="minima"></ul>
+            <p class="footnote">Includes temporary conditions, and the worse value while a change is under way.</p>
+          </div>
           <h3>Raw TAF</h3>
           <pre id="raw-taf" class="raw">–</pre>
-        </section>
-
-        <section class="panel">
-          <h2>Network</h2>
-          <div id="map" role="region" aria-label="Map of airports by flight category"></div>
-          <ul class="legend" aria-label="Flight category key">
-            <li><i data-category="VFR"></i>VFR</li><li><i data-category="MVFR"></i>MVFR</li>
-            <li><i data-category="IFR"></i>IFR</li><li><i data-category="LIFR"></i>LIFR</li>
-            <li><i></i>No report</li>
-          </ul>
         </section>
 
         <section class="panel">
@@ -128,6 +139,24 @@
           <dl id="atmosphere" class="facts"></dl>
           <ul id="risks" class="risks"></ul>
         </section>
+
+        <section class="panel">
+          <h2>Alternate finder</h2>
+          <form id="alternates-form" novalidate>
+            <label class="field">Destination<input name="destination" list="icao-list" maxlength="4" autocomplete="off" required></label>
+            <label class="field">Crosswind limit (kt)<input name="limit" type="number" min="1" max="60" step="1" required></label>
+            <button class="button primary" type="submit">Find alternates</button>
+          </form>
+          <p id="alternates-error" class="error" role="alert" hidden></p>
+          <div id="alternates-result" aria-live="polite" hidden>
+            <p id="alternates-summary" class="muted"></p>
+            <div class="scroll"><table id="alternates-table">
+              <thead><tr><th scope="col">Airport</th><th scope="col">Distance</th><th scope="col">Weather now</th><th scope="col">Runway</th><th scope="col">Result</th></tr></thead>
+              <tbody></tbody>
+            </table></div>
+            <p id="alternates-note" class="footnote"></p>
+          </div>
+        </section>
       </div>
     </div>
   </main>
@@ -137,5 +166,34 @@
     Weather: AviationWeather.gov. Runways: OurAirports. Aircraft figures are typical planning values.
     <a href="/docs">API documentation</a>
   </footer>
+  <details id="e6b" class="drawer">
+    <summary>E6B calculator</summary>
+    <div class="drawer-body">
+      <form data-calculator="tod">
+        <h3>Top of descent</h3>
+        <label class="field">Cruise (ft)<input name="cruise" type="number" value="35000" step="100" required></label>
+        <label class="field">Target (ft)<input name="target" type="number" value="3000" step="100" required></label>
+        <label class="field">Ground speed (kt)<input name="groundSpeed" type="number" value="450" min="1" required></label>
+        <label class="field">Angle (°)<input name="angle" type="number" value="3" min="0.5" max="10" step="0.1" required></label>
+        <output></output>
+      </form>
+      <form data-calculator="tas">
+        <h3>True airspeed</h3>
+        <label class="field">IAS (kt)<input name="ias" type="number" value="280" min="1" required></label>
+        <label class="field">Pressure altitude (ft)<input name="altitude" type="number" value="35000" step="100" required></label>
+        <label class="field">OAT (°C, optional)<input name="oat" type="number" placeholder="ISA"></label>
+        <output></output>
+      </form>
+      <form data-calculator="wca">
+        <h3>Wind correction</h3>
+        <label class="field">Course (°)<input name="course" type="number" value="203" min="0" max="360" required></label>
+        <label class="field">TAS (kt)<input name="tas" type="number" value="450" min="1" required></label>
+        <label class="field">Wind from (°)<input name="windDirection" type="number" value="270" min="0" max="360" required></label>
+        <label class="field">Wind speed (kt)<input name="windSpeed" type="number" value="60" min="0" required></label>
+        <output></output>
+      </form>
+      <p class="footnote">IAS is treated as calibrated airspeed. Use the same north reference for course and wind.</p>
+    </div>
+  </details>
 </body>
 </html>
