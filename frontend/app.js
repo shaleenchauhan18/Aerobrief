@@ -92,7 +92,7 @@ function headline(metar, analysis) {
   return `${first ? `${first}. ` : ""}Runway ${best.runway} is the best choice ${reason}.`;
 }
 
-function renderSummary({ airport, metar, source, notices, runway_analysis: analysis }) {
+function renderSummary({ airport, metar, source, delayed_since: delayed, notices, runway_analysis: analysis }) {
   $("airport-name").replaceChildren(airport.city, " ", el("span", { text: airport.icao }));
   $("headline").textContent = headline(metar, analysis);
   $("category-meaning").textContent = CATEGORY_MEANING[metar?.flight_category] ?? "";
@@ -105,11 +105,12 @@ function renderSummary({ airport, metar, source, notices, runway_analysis: analy
   setValue("flight-category", metar?.flight_category ?? "–", CATEGORY_TONE[metar?.flight_category]);
   setValue("ils-status", metar?.ils_status ?? "–", ILS_TONE[metar?.ils_status]);
   setValue("best-runway", analysis.best_runway ?? "–");
-  setValue("source", source === "live" ? "Live weather" : "Sample weather", source === "live" ? "good" : "warn");
+  const sourceText = source !== "live" ? "Sample weather" : delayed ? "Last real report" : "Live weather";
+  setValue("source", sourceText, source === "live" && !delayed ? "good" : "warn");
   const messages = [...notices];
   if (source === "live" && metar?.observed_at) {
     const age = Math.round((Date.now() - new Date(metar.observed_at)) / 60000);
-    if (age > 90) messages.push(`This METAR is ${age} minutes old.`);
+    if (age > 90 || delayed) messages.push(`This METAR is ${age < 60 ? `${age} min` : durationText(age)} old.`);
   }
   const best = analysis.runways.find((runway) => runway.best);
   if (best?.below_ils_capability && metar.ils_status !== "CAT I") {
@@ -631,12 +632,12 @@ async function calculatePlan({ background = false } = {}) {
 /** The alternate finder's verdict on the planned alternate, or null if it is too far away to be listed. */
 async function loadAlternate(plan, aircraft) {
   try {
-    const { alternates, source } = await fetchAlternates({
+    const { alternates, source, delayed_since } = await fetchAlternates({
       destination: plan.destination, departure: plan.departure, aircraft: aircraft.id,
       crosswind_limit_kt: aircraft.crosswind_limit_kt, altitude_ft: Math.round(plan.planned_altitude_ft),
     });
     const found = alternates.find(({ icao }) => icao === plan.alternate);
-    return found ? { ...found, source } : null;
+    return found ? { ...found, source, delayed_since } : null;
   } catch (error) {
     console.warn("Alternate check unavailable:", error.message);
     return null;
@@ -680,7 +681,7 @@ async function checkFlight() {
       alternate: `Alternate ${stations.alternate.airport.city}${plan.alternate_auto_selected ? ", chosen for you" : ""}`,
     };
     const [label, tone, text] = VERDICTS[result.level];
-    const basis = `${result.sample ? "Uses sample weather, not current conditions. " : ""}Training only. Assumes leaving now.`;
+    const basis = `${result.sample ? "Uses sample weather, not current conditions. " : ""}${result.delayed ? "The weather service is not responding, so this uses the last real reports. " : ""}Training only. Assumes leaving now.`;
     showVerdict(tone, label, `${text} ${basis}`, result.checks.map((check) => {
       const icon = shape("svg", { viewBox: "0 0 20 20", class: "icon", "aria-hidden": "true" });
       icon.append(shape("path", { d: CHECK_ICONS[check.level] }));
@@ -817,7 +818,7 @@ async function submitAlternates(event) {
     if (request !== state.alternatesRequest) return;
     const count = body.alternates.filter((item) => item.status === "suitable").length;
     $("alternates-summary").textContent = body.alternates.length
-      ? `${count} of ${body.alternates.length} airports within ${body.max_distance_nm} NM of ${body.destination} are suitable for an arrival at ${body.destination} about ${dayTime(body.destination_arrival_at).slice(-5)} UTC, using ${body.source === "live" ? "live" : "sample"} weather${departure && departure.icao !== body.destination ? ` and leaving out departure ${departure.icao}` : ""}.`
+      ? `${count} of ${body.alternates.length} airports within ${body.max_distance_nm} NM of ${body.destination} are suitable for an arrival at ${body.destination} about ${dayTime(body.destination_arrival_at).slice(-5)} UTC, using ${body.source !== "live" ? "sample" : body.delayed_since ? "the last real" : "live"} weather${departure && departure.icao !== body.destination ? ` and leaving out departure ${departure.icao}` : ""}.`
       : `No airport in the dataset is within ${body.max_distance_nm} NM of ${body.destination}.`;
     $("alternates-table").tBodies[0].replaceChildren(...body.alternates.map(alternateRow));
     $("alternates-table").hidden = !body.alternates.length;

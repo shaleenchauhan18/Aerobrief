@@ -209,6 +209,15 @@ test("the alternate finder's result is used when there is one", () => {
   assert.deepEqual(poor.checks[3].reasons, ["Visibility 400 m is below 1,500 m.", "Choose another alternate."]);
 });
 
+test("an old report is a caution, then unknown", () => {
+  const observed = (hours) => ({ metar: { observed_at: new Date(ms(7) - hours * 3600000).toISOString() } });
+  assert.equal(check({ departure: observed(1) }).level, "go");
+  assert.equal(check({ departure: observed(2) }).level, "caution");
+  assert.equal(check({ departure: observed(4) }).level, "unknown");
+  assert.equal(check({ departure: { delayed_since: new Date(ms(7)).toISOString() } }).delayed, true);
+  assert.equal(check().delayed, false);
+});
+
 test("a sample flight leaves when its reports were made", () => {
   const sample = { source: "sample" };
   const result = check({ departure: sample, destination: sample, alternate: sample });

@@ -35,6 +35,7 @@ def upstream():
 @pytest.fixture
 def client(upstream):
     main.cache.clear()
+    main.last_reports.clear()
     with TestClient(main.app) as test_client:
         main.app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
         yield test_client
@@ -99,6 +100,10 @@ def test_overview(client, upstream):
     assert station["wind"]["speed_kt"] == 6 and station["visibility"]["meters"] == 2300
     main.cache.clear()
     upstream.metar = httpx.ReadTimeout("slow")
+    delayed = client.get("/api/overview").json()
+    assert delayed["source"] == "live" and delayed["delayed_since"] and delayed["stations"] == body["stations"]
+    main.cache.clear()
+    main.last_reports.clear()
     assert client.get("/api/overview").json()["source"] == "sample"
 
 
@@ -235,6 +240,58 @@ def test_alternates_options(client, upstream):
 ])
 def test_alternates_rejections(client, changes, status):
     assert alternates(client, **changes).status_code == status
+
+
+def test_a_brief_failure_is_retried(client, upstream):
+    failures = {"metar": httpx.ReadTimeout("slow"), "taf": httpx.Response(503)}
+
+    def flaky(request):
+        failure = failures.pop(request.url.path.rsplit("/", 1)[-1], None)
+        if isinstance(failure, Exception):
+            raise failure
+        return failure or upstream(request)
+
+    main.app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(flaky))
+    body = client.get("/api/weather/VIDP").json()
+    assert body["source"] == "live" and body["metar"] and body["taf"] and body["delayed_since"] is None
+
+
+def test_an_outage_shows_the_last_real_report(client, upstream):
+    now = datetime.now(timezone.utc)
+    upstream.metar = httpx.Response(200, text=f"METAR VIDP {now:%d%H%M}Z 16006KT 2300 HZ FEW100 23/11 Q1016\n")
+    upstream.taf = httpx.Response(200, text=network_taf("27008KT 6000 NSC", "VIDP"))
+    real = client.get("/api/weather/VIDP").json()
+    main.cache.clear()
+    upstream.metar = upstream.taf = httpx.ReadTimeout("slow")
+    body = client.get("/api/weather/VIDP").json()
+    assert body["source"] == "live" and body["raw"] == real["raw"] and body["delayed_since"]
+    assert "last real report" in body["notices"][0] and "forecast" in body["notices"][1]
+    assert client.get("/api/weather/VABB").json()["source"] == "sample"
+
+
+def test_an_outage_keeps_no_report_and_drops_an_expired_forecast(client, upstream):
+    start, end = (datetime.now(timezone.utc) - timedelta(hours=hours) for hours in (12, 3))
+    upstream.metar = httpx.Response(204)
+    upstream.taf = httpx.Response(200, text=f"TAF VIDP {start:%d%H}00Z {start:%d%H}/{end:%d%H} 27008KT 6000 NSC\n")
+    assert client.get("/api/weather/VIDP").json()["taf"]
+    main.cache.clear()
+    upstream.metar = upstream.taf = httpx.ReadTimeout("slow")
+    body = client.get("/api/weather/VIDP").json()
+    assert body["source"] == "live" and body["metar"] is None and body["taf"] is None
+
+
+def test_an_outage_ranks_alternates_on_recent_real_reports(client, upstream):
+    now = datetime.now(timezone.utc)
+    upstream.taf = httpx.Response(204)
+    for age, status in ((timedelta(minutes=30), "suitable"), (timedelta(hours=5), "unknown")):
+        upstream.metar = httpx.Response(200, text=f"METAR VIJP {now - age:%d%H%M}Z 27008KT 6000 NSC 24/09 Q1017\n")
+        assert client.get("/api/overview").json()["delayed_since"] is None
+        main.cache.clear()
+        upstream.metar = httpx.ReadTimeout("slow")
+        body = alternates(client).json()
+        assert body["source"] == "live" and body["delayed_since"]
+        assert find(body, "VIJP")["status"] == status
+        main.cache.clear()
 
 
 def test_slow_response_hits_overall_deadline(client, monkeypatch):

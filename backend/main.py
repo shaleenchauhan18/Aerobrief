@@ -25,11 +25,15 @@ ROOT = FilePath(__file__).resolve().parent
 API_BASE = "https://aviationweather.gov/api/data"
 LIVE_TTL = 300
 FALLBACK_TTL = 30
-UPSTREAM_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
+UPSTREAM_TIMEOUT = httpx.Timeout(5.0, connect=4.0)
+UPSTREAM_ATTEMPTS = 2
 UPSTREAM_DEADLINE_SECONDS = 12.0
 
 logger = logging.getLogger("aerobrief")
 cache = TTLCache()
+# The last answer for each product and station, kept for when the service fails. None means no report was issued.
+last_reports: dict[tuple[str, str], tuple[str | None, datetime]] = {}
+OLDEST_USABLE_METAR = timedelta(hours=3)
 
 DATASET = json.loads((ROOT / "data" / "airports.json").read_text(encoding="utf-8"))
 SAMPLES = json.loads((ROOT / "data" / "samples.json").read_text(encoding="utf-8"))
@@ -125,17 +129,32 @@ def find_airport(icao: str) -> dict:
     return airport
 
 
+async def request_with_retry(url: str, params: dict) -> httpx.Response:
+    """Ask again when the service does not answer or has a server error; most such failures are brief."""
+    for attempt in range(1, UPSTREAM_ATTEMPTS + 1):
+        final = attempt == UPSTREAM_ATTEMPTS
+        try:
+            response = await app.state.http.get(url, params=params)
+        except httpx.TransportError:
+            if final:
+                raise
+        else:
+            if final or response.status_code < 500:
+                return response
+
+
 async def fetch_reports(product: Literal["metar", "taf"], stations: list[str]) -> dict[str, str]:
     """Fetch raw reports keyed by station. Stations with no current report are omitted."""
     try:
         async with asyncio.timeout(UPSTREAM_DEADLINE_SECONDS):
-            response = await app.state.http.get(
-                f"{API_BASE}/{product}", params={"ids": ",".join(stations), "format": "raw"}
+            response = await request_with_retry(
+                f"{API_BASE}/{product}", {"ids": ",".join(stations), "format": "raw"}
             )
         response.raise_for_status()
     except (httpx.HTTPError, TimeoutError) as error:
         raise UpstreamError(f"{product} request failed: {type(error).__name__}") from error
     if response.status_code == 204 or not response.text.strip():
+        remember(product, stations, {})
         return {}
 
     pattern = r"^(?:METAR|SPECI)\s" if product == "metar" else r"^TAF\s"
@@ -147,11 +166,30 @@ async def fetch_reports(product: Literal["metar", "taf"], stations: list[str]) -
             reports.setdefault(station, text)
     if not reports:
         raise UpstreamError(f"{product} response was not recognised")
+    remember(product, stations, reports)
     return reports
 
 
+def remember(product: str, stations: list[str], reports: dict[str, str]) -> None:
+    now = datetime.now(timezone.utc)
+    for station in stations:
+        last_reports[product, station] = reports.get(station), now
+
+
+def recall(product: str, stations: list[str]) -> tuple[dict[str, str], datetime] | None:
+    """The last real reports and when the oldest was received, or None if any station was never answered for."""
+    found = {station: last_reports.get((product, station)) for station in stations}
+    if None in found.values():
+        return None
+    return (
+        {station: raw for station, (raw, _) in found.items() if raw},
+        min(received for _, received in found.values()),
+    )
+
+
 def build_briefing(
-    airport: dict, raw_metar: str | None, raw_taf: str | None, source: str, notices: list[str]
+    airport: dict, raw_metar: str | None, raw_taf: str | None, source: str, notices: list[str],
+    delayed_since: datetime | None = None,
 ) -> dict:
     metar = taf = None
     if raw_metar:
@@ -172,6 +210,7 @@ def build_briefing(
     return {
         "airport": airport,
         "source": source,
+        "delayed_since": delayed_since,
         "fetched_at": datetime.now(timezone.utc),
         "notices": notices,
         "raw": {"metar": raw_metar, "taf": raw_taf},
@@ -189,6 +228,14 @@ def sample_briefing(airport: dict, notice: str) -> dict:
     return build_briefing(airport, sample["metar"], sample["taf"], "sample", [notice])
 
 
+def has_expired(raw_taf: str) -> bool:
+    try:
+        valid_to = decode_taf(raw_taf).valid_to
+    except ValueError:
+        return True
+    return valid_to is None or valid_to <= datetime.now(timezone.utc)
+
+
 async def load_weather(airport: dict) -> tuple[dict, float]:
     icao = airport["icao"]
     metars, tafs = await asyncio.gather(
@@ -199,40 +246,59 @@ async def load_weather(airport: dict) -> tuple[dict, float]:
             logger.warning("%s: %s", icao, result)
         elif isinstance(result, BaseException):
             raise result
+    notices, ttl, delayed_since = [], LIVE_TTL, None
     if isinstance(metars, UpstreamError):
-        notice = "Live weather is unreachable. Showing built-in sample data, not current conditions."
-        return sample_briefing(airport, notice), FALLBACK_TTL
+        recalled = recall("metar", [icao])
+        if recalled is None:
+            notice = "Live weather is unreachable. Showing built-in sample data, not current conditions."
+            return sample_briefing(airport, notice), FALLBACK_TTL
+        metars, delayed_since = recalled
+        ttl = FALLBACK_TTL
+        notices.append(
+            f"The weather service is not responding. Showing the last real report, received at {delayed_since:%H:%M} UTC."
+        )
 
-    notices, ttl = [], LIVE_TTL
     if isinstance(tafs, UpstreamError):
-        notices.append("The TAF service is unreachable; showing the METAR only.")
-        tafs, ttl = {}, FALLBACK_TTL
+        ttl = FALLBACK_TTL
+        recalled = recall("taf", [icao])
+        tafs = {}
+        if recalled and icao in recalled[0] and not has_expired(recalled[0][icao]):
+            tafs = recalled[0]
+            notices.append(f"The forecast is the last one received, at {recalled[1]:%H:%M} UTC.")
+        else:
+            notices.append("The TAF service is unreachable; showing the METAR only.")
     elif icao not in tafs:
         notices.append("No current TAF is available for this station.")
-    return build_briefing(airport, metars.get(icao), tafs.get(icao), "live", notices), ttl
+    return build_briefing(airport, metars.get(icao), tafs.get(icao), "live", notices, delayed_since), ttl
 
 
 async def load_network() -> tuple[dict, float]:
+    stations = [airport["icao"] for airport in AIRPORTS]
     try:
-        reports = await fetch_reports("metar", [airport["icao"] for airport in AIRPORTS])
-        source, ttl = "live", LIVE_TTL
+        reports = await fetch_reports("metar", stations)
+        delayed_since, ttl = None, LIVE_TTL
     except UpstreamError as error:
         logger.warning("Network: %s", error)
-        return sample_network(), FALLBACK_TTL
-    return {"source": source, "reports": decode_reports(reports)}, ttl
+        recalled = recall("metar", stations)
+        if recalled is None:
+            return sample_network(), FALLBACK_TTL
+        (reports, delayed_since), ttl = recalled, FALLBACK_TTL
+    return {"source": "live", "delayed_since": delayed_since, "reports": decode_reports(reports)}, ttl
 
 
 def sample_network() -> dict:
     reports = {icao: sample["metar"] for icao, sample in SAMPLES.items()}
-    return {"source": "sample", "reports": decode_reports(reports)}
+    return {"source": "sample", "delayed_since": None, "reports": decode_reports(reports)}
 
 
 async def load_forecasts() -> tuple[dict[str, DecodedTaf], float]:
+    stations = [airport["icao"] for airport in AIRPORTS]
     try:
-        reports = await fetch_reports("taf", [airport["icao"] for airport in AIRPORTS])
+        reports = await fetch_reports("taf", stations)
     except UpstreamError as error:
         logger.warning("Forecasts: %s", error)
-        return {}, FALLBACK_TTL
+        recalled = recall("taf", stations)
+        return decode_forecasts(recalled[0]) if recalled else {}, FALLBACK_TTL
     return decode_forecasts(reports), LIVE_TTL
 
 
@@ -295,6 +361,7 @@ async def overview(sample: bool = False) -> dict:
     network = await network_weather(sample)
     return {
         "source": network["source"],
+        "delayed_since": network["delayed_since"],
         "stations": {
             icao: {
                 "flight_category": metar.flight_category,
@@ -328,9 +395,13 @@ async def weather(
 async def find_alternates(
     destination: dict, departure: dict | None, preset: Aircraft | None, altitude_ft: int | None,
     crosswind_limit_kt: float, max_distance_nm: float, sample: bool,
-) -> tuple[list[dict], str, datetime | None]:
-    """Ranked alternates, the weather source, and the arrival time at the destination if an aircraft is given."""
+) -> tuple[list[dict], dict, datetime | None]:
+    """Ranked alternates, the network weather used, and the arrival time at the destination if an aircraft is given."""
     network = await network_weather(sample)
+    reports = network["reports"]
+    if network["delayed_since"]:
+        oldest = datetime.now(timezone.utc) - OLDEST_USABLE_METAR
+        reports = {i: metar for i, metar in reports.items() if metar.observed_at and metar.observed_at >= oldest}
     arrival, timing = None, {}
     if preset:
         altitude = altitude_ft or preset.default_altitude_ft
@@ -351,11 +422,11 @@ async def find_alternates(
 
         timing = {"forecasts": forecasts, "now": now, "arrival_at": arrival_at}
     alternates = rank_alternates(
-        destination, AIRPORTS, network["reports"], crosswind_limit_kt,
+        destination, AIRPORTS, reports, crosswind_limit_kt,
         preset.min_runway_ft if preset else 0, max_distance_nm,
         frozenset({departure["icao"]} if departure else ()), **timing,
     )
-    return alternates, network["source"], arrival
+    return alternates, network, arrival
 
 
 @app.post("/api/flight-plan", tags=["planning"], summary="Distance, time and fuel estimate")
@@ -378,10 +449,11 @@ async def flight_plan(request: FlightPlanRequest) -> dict:
         if alternate is destination:
             raise HTTPException(422, "The alternate must be different from the destination")
     else:
-        ranked, source, _ = await find_alternates(
+        ranked, network, _ = await find_alternates(
             destination, departure, preset, request.altitude_ft, preset.crosswind_limit_kt,
             MAX_ALTERNATE_DISTANCE_NM, request.sample,
         )
+        source = network["source"]
         suitable = [
             airport for airport in (AIRPORT_INDEX[a["icao"]] for a in ranked if a["status"] == "suitable")
             if request.altitude_ft >= minimum_altitude(airport)
@@ -405,14 +477,15 @@ async def flight_plan(request: FlightPlanRequest) -> dict:
 @app.post("/api/route/alternates", tags=["planning"], summary="Ranked alternates near a destination")
 async def route_alternates(request: AlternatesRequest) -> dict:
     destination = find_airport(request.destination)
-    alternates, source, arrival = await find_alternates(
+    alternates, network, arrival = await find_alternates(
         destination, find_airport(request.departure) if request.departure else None,
         AIRCRAFT[request.aircraft] if request.aircraft else None, request.altitude_ft,
         request.crosswind_limit_kt, request.max_distance_nm, request.sample,
     )
     return {
         "destination": destination["icao"],
-        "source": source,
+        "source": network["source"],
+        "delayed_since": network["delayed_since"],
         "destination_arrival_at": arrival,
         "crosswind_limit_kt": request.crosswind_limit_kt,
         "max_distance_nm": request.max_distance_nm,

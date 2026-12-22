@@ -63,7 +63,7 @@ flowchart LR
     API --> DATA
 ```
 
-The backend keeps weather for five minutes, and simultaneous requests for the same data share one upstream call. If AviationWeather.gov can't be reached, the app shows clearly labelled sample data and tries again after 30 seconds. The frontend is plain HTML, CSS and JavaScript with no build step, and the map shows satellite imagery over a locally stored coastline, so the route still appears if the imagery is unavailable.
+The backend keeps weather for five minutes, and simultaneous requests for the same data share one upstream call. If AviationWeather.gov doesn't answer, the backend asks once more, then shows the last real report with its age, and tries again after 30 seconds. It shows clearly labelled sample data only if it has had no real answer for that airport since it started, because past reports are kept in memory. The frontend is plain HTML, CSS and JavaScript with no build step, and the map shows satellite imagery over a locally stored coastline, so the route still appears if the imagery is unavailable.
 
 ### API
 
@@ -104,7 +104,7 @@ The check assumes the flight leaves now and uses the worst result from the aircr
 | Result | When |
 |---|---|
 | No-go | A weight, fuel or range limit is exceeded; at the departure or destination, crosswind is over the limit, a thunderstorm is reported, or visibility or cloud is too low for the best runway or the aircraft; or there is a high risk of airframe icing for the Cessna |
-| Can't tell | The departure or destination has no METAR, or its wind or visibility is missing |
+| Can't tell | The departure or destination has no METAR, or its wind or visibility is missing, or the METAR is over 3 hours old |
 | Go with caution | A value is close to a limit, a fog, icing or storm cloud risk is present, the report is old, low cloud or visibility has no ILS to support it, low visibility needs an approved crew and aircraft, the arrival forecast is missing, or the alternate is unsuitable |
 | Go | None of these apply |
 
@@ -185,7 +185,7 @@ Render's free services sleep when idle, so the first visit after a quiet spell i
 | `ALLOWED_ORIGINS` | empty | Comma-separated origins allowed to call the API from another website. The bundled frontend doesn't need it. |
 | `PYTHON_VERSION` | `3.14.6` | Python version used by Render |
 
-Each weather request has 4 seconds to connect, 8 seconds per read and 12 seconds overall before sample data is used. The browser gives up on the server after 30 seconds.
+Each weather request has 4 seconds to connect and 5 seconds per read, is tried twice, and has 12 seconds overall before the last real report or sample data is used. The browser gives up on the server after 30 seconds.
 
 ## Known limits
 

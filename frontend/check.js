@@ -3,6 +3,7 @@ import { buildTafTimeline } from "./charts.js";
 import { visibilityText } from "./format.js";
 
 const HOUR = 3600 * 1000;
+const OLDEST_USABLE_METAR = 3 * HOUR; // also in main.py, for alternates
 const SEVERITY = ["go", "caution", "unknown", "stop"];
 const worst = (levels) => SEVERITY[Math.max(0, ...levels.map((level) => SEVERITY.indexOf(level)))];
 
@@ -23,7 +24,10 @@ function stationCheck(role, briefing, aircraft, now, eta) {
   for (const alert of stationAlerts(briefing, aircraft, new Date(now))) {
     switch (alert.code) {
       case "no-metar": add("unknown", "No current weather report."); break;
-      case "stale": add("caution", "The weather report is old."); break;
+      case "stale":
+        if (now - Date.parse(metar.observed_at) > OLDEST_USABLE_METAR) add("unknown", "The last weather report is too old to rely on.");
+        else add("caution", "The weather report is old.");
+        break;
       case "low-visibility":
         if (runway && !runway.below_ils_capability && metar.ils_status === "LVP Alert") add("caution", "Visibility is close to the CAT I limit.");
         else if (runway && !runway.below_ils_capability && lowVisibilityRunway) add("caution", `Low visibility: needs a crew and aircraft approved for ${metar.ils_status}.`);
@@ -92,8 +96,10 @@ export function flightCheck({ plan, aircraft, stations, now, alternate = null })
     ...Object.entries(stations).map(([role, briefing]) => (role === "alternate" && alternate
       ? alternateCheck(alternate) : stationCheck(role, briefing, aircraft, start, eta))),
   ];
+  const weather = [...Object.values(stations), ...(alternate ? [alternate] : [])];
   return {
     level: worst(checks.map((check) => check.level)), checks, eta,
-    sample: [...Object.values(stations), ...(alternate ? [alternate] : [])].some(({ source }) => source !== "live"),
+    sample: weather.some(({ source }) => source !== "live"),
+    delayed: weather.some(({ delayed_since: since }) => Boolean(since)),
   };
 }
