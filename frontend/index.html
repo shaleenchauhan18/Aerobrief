@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live flight dispatch, METAR/TAF decoder and approach minima for Indian airports.">
   <title>AeroBrief: Live Flight Dispatch</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-20 -20 140 140'%3E%3Ccircle cx='50' cy='50' r='70' fill='%23161618'/%3E%3Cpath fill='%23d3ff3c' d='M50 3c3.2 0 5 6 5 14v20l39 25v7L55 58l-1.5 21L67 88v5l-17-4-17 4v-5l13.5-9L45 58 6 69v-7l39-25V17c0-8 1.8-14 5-14z'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-20 -20 140 140'%3E%3Crect x='-20' y='-20' width='140' height='140' rx='22' fill='%231a1e22'/%3E%3Cpath fill='%23fff' d='M50 3c3.2 0 5 6 5 14v20l39 25v7L55 58l-1.5 21L67 88v5l-17-4-17 4v-5l13.5-9L45 58 6 69v-7l39-25V17c0-8 1.8-14 5-14z'/%3E%3C/svg%3E">
   <script>
     (() => {
       let saved = null;
@@ -14,7 +14,7 @@
     })();
   </script>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B612+Mono&family=Outfit:wght@300..600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B612+Mono&family=Hind:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
   <link rel="stylesheet" href="style.css">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
@@ -23,11 +23,10 @@
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <div class="backdrop" aria-hidden="true"></div>
   <div class="page">
-    <header class="topbar glass">
+    <header class="topbar">
       <a class="brand" href="#overview" aria-label="AeroBrief overview"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 3c3.2 0 5 6 5 14v20l39 25v7L55 58l-1.5 21L67 88v5l-17-4-17 4v-5l13.5-9L45 58 6 69v-7l39-25V17c0-8 1.8-14 5-14z"/></svg><span>AeroBrief</span></a>
-      <nav class="well" aria-label="Pages">
+      <nav aria-label="Pages">
         <a href="#overview">Overview</a>
         <a href="#weather">Weather</a>
         <a href="#forecast">Forecast</a>
@@ -52,9 +51,15 @@
       <ul id="notices" class="notices" hidden></ul>
 
       <section class="view overview" id="overview">
-        <header class="view-head"><h1>Can this flight go?</h1><p>See the answer and the reasons, then check the weather at any of 16 Indian airports from the top bar.</p></header>
+        <header class="view-head"><h1>Can this flight go?</h1><p>See the answer and the reasons, then check the weather at any of 16 Indian airports from the top bar.</p>
+          <div class="actions">
+            <a class="button" href="#route">Change this flight</a>
+            <button type="button" id="export-brief" class="button solid" disabled>Export Dispatch Brief</button>
+          </div>
+        </header>
         <div class="panel flight">
-          <div class="panel-head"><h2>Your flight</h2><p id="flight-span" class="flight-span"></p></div>
+          <h2 class="visually-hidden">Your flight</h2>
+          <div id="journey" class="journey"></div>
           <div class="verdict" id="verdict" data-tone="unknown">
             <div class="verdict-main" aria-live="polite">
               <p id="verdict-label" class="verdict-label">Checking</p>
@@ -69,34 +74,30 @@
           </div>
           <p id="flight-now" class="footnote" hidden>These cards show the weather now, not at your departure time.</p>
           <div id="flight-cards" class="flight-cards"></div>
-          <div class="actions">
-            <a class="button" href="#route">Change this flight</a>
-            <button type="button" id="export-brief" class="button solid" disabled>Export Dispatch Brief</button>
-          </div>
         </div>
         <div class="panel airport">
-          <p class="chips"><span id="flight-category" class="chip-well">–</span><span id="source" class="source">–</span></p>
+          <p class="chips"><span id="flight-category">–</span><span id="source" class="source">–</span></p>
           <h2 id="airport-name">Loading weather</h2>
           <p id="headline" class="headline" aria-live="polite"></p>
           <p id="category-meaning" class="meaning"></p>
           <div class="pair">
-            <div class="well"><h3>Best runway</h3><p id="best-runway" class="runway-plate">–</p></div>
-            <div class="well"><h3>Crosswind limit used</h3><p id="crosswind-load" class="load"><i></i><span>–</span></p></div>
+            <div><h3>Best runway</h3><p id="best-runway" class="runway-plate">–</p></div>
+            <div><h3>Crosswind limit used</h3><p id="crosswind-load" class="load"><i></i><span>–</span></p></div>
           </div>
-          <a class="button wide" href="#weather">See full weather</a>
+          <a class="button" href="#weather">See full weather</a>
         </div>
         <div class="panel outlook">
-          <div class="panel-head"><h2>Visibility ahead</h2><p id="outlook-span" class="chip-well"></p></div>
+          <div class="panel-head"><h2>Visibility ahead</h2><p id="outlook-span" class="note"></p></div>
           <p class="figure"><strong id="outlook-low">–</strong><span id="outlook-note"></span></p>
           <ol id="outlook-bars" class="capsules"></ol>
-          <a class="button wide" href="#forecast">See full forecast</a>
+          <a class="button" href="#forecast">See full forecast</a>
         </div>
       </section>
 
       <section class="view weather" id="weather" hidden>
         <header class="view-head"><h1>Weather in <span data-airport>the airport</span></h1><p>What the airport is reporting at the moment.</p></header>
         <div class="panel now">
-          <div class="panel-head"><h2>Right now</h2><p class="chip-well" title="Instrument landing category needed in this weather">Landing aid needed: <span id="ils-status">–</span></p></div>
+          <div class="panel-head"><h2>Right now</h2><p class="note" title="Instrument landing category needed in this weather">Landing aid needed: <span id="ils-status">–</span></p></div>
           <dl id="conditions" class="facts"></dl>
           <details class="coded"><summary>Show the coded report</summary><p class="footnote">Times inside the coded report are in UTC.</p><pre id="raw-metar" class="raw">–</pre></details>
           <p id="airport-meta" class="footnote"></p>
@@ -129,7 +130,7 @@
       <section class="view runways" id="runways" hidden>
         <header class="view-head"><h1>Runways at <span data-airport>the airport</span></h1><p>Aircraft land into the wind, so the best runway has the most headwind and the least crosswind.</p></header>
         <div class="panel compass">
-          <div class="panel-head"><h2>Runway wind</h2><p class="chip-well">Magnetic</p></div>
+          <div class="panel-head"><h2>Runway wind</h2><p class="note">Magnetic</p></div>
           <div id="windrose"></div>
         </div>
         <div class="panel">
@@ -208,7 +209,7 @@
           <h2>All airports now</h2>
           <p class="figure"><strong id="network-share">–</strong><span>of airports have<br>good or fair weather</span></p>
           <ol id="network-bar" class="segments" aria-hidden="true"></ol>
-          <ul id="network-counts" class="counts well"></ul>
+          <ul id="network-counts" class="counts"></ul>
         </div>
       </section>
 

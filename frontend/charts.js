@@ -128,7 +128,7 @@ function draw(id, config) {
 
 function baseOptions(title, unit, legend) {
   const muted = token("--muted");
-  const font = { family: token("--sans"), size: 12 };
+  const font = { family: token("--sans"), size: 13 };
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   return {
     responsive: true,
@@ -136,11 +136,11 @@ function baseOptions(title, unit, legend) {
     animation: still ? false : { duration: 300 },
     interaction: { mode: "index", axis: "y", intersect: false },
     plugins: {
-      title: { display: true, text: title, align: "start", color: token("--ink"), font: { ...font, size: 15, weight: 400 }, padding: { bottom: 4 } },
+      title: { display: true, text: title, align: "start", color: token("--ink"), font: { ...font, size: 15, weight: 600 }, padding: { bottom: 4 } },
       legend: { display: legend, position: "top", align: "start", labels: { color: muted, font, boxWidth: 10, boxHeight: 10 } },
       tooltip: {
         backgroundColor: token("--pop"), titleColor: token("--ink"), bodyColor: token("--ink"), borderColor: token("--edge"), borderWidth: 1,
-        padding: 12, cornerRadius: 14, boxPadding: 6, usePointStyle: true, titleFont: { ...font, weight: 500 }, bodyFont: font,
+        padding: 12, cornerRadius: 4, boxPadding: 6, usePointStyle: true, titleFont: { ...font, weight: 500 }, bodyFont: font,
         callbacks: { label: (item) => `${item.dataset.label}: ${item.formattedValue} ${unit}` },
       },
     },
@@ -268,7 +268,7 @@ export function drawTafCharts(timeline) {
   const hasWind = hours.some((hour) => hour.peak != null);
   const bars = (label, pick, color, order) => ({
     label, order, grouped: false, data: hours.map((hour) => ({ x: hour.from + HOUR / 2, y: pick(hour) })),
-    backgroundColor: color, borderRadius: 99, borderSkipped: false, barPercentage: 0.62, categoryPercentage: 1, pointStyle: "rectRounded",
+    backgroundColor: color, borderRadius: 0, borderSkipped: false, barPercentage: 0.8, categoryPercentage: 1, pointStyle: "rectRounded",
   });
   const options = hasWind && trendOptions("Wind by hour (kt)", "kt", timeline, { suggestedMax: 20 });
   if (options) {

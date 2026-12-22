@@ -43,7 +43,7 @@ const ALTERNATE_BASIS = {
 };
 const CHECK_ICONS = { go: "M4 10.5l4 4L16 6", caution: "M10 4v8M10 15.5v.5", stop: "M5 5l10 10M15 5 5 15", unknown: "M4 10h12" };
 const ILS_TONE = { "CAT I": "good", "LVP Alert": "warn", "CAT II": "bad", "CAT III": "severe" };
-const FILL = { good: "#d3ff3c", info: "#3df2ee", bad: "#ff7567", severe: "#ff93ee" };
+const FILL = { good: "#57b881", info: "#6ba4ee", bad: "#e67061", severe: "#cf85d8" };
 const RISK_TONE = { LOW: "good", MODERATE: "warn", HIGH: "bad", SEVERE: "severe", ACTIVE: "severe", UNKNOWN: "unknown" };
 
 const PLANE = "M50 3c3.2 0 5 6 5 14v20l39 25v7L55 58l-1.5 21L67 88v5l-17-4-17 4v-5l13.5-9L45 58 6 69v-7l39-25V17c0-8 1.8-14 5-14z";
@@ -194,7 +194,7 @@ function renderRunways() {
   const [fill, label] = $("crosswind-load").children;
   fill.style.width = `${Math.min(100, (load ?? 0) * 100)}%`;
   label.textContent = load == null ? "Not known" : `${Math.round(load * 100)}% of ${aircraft.crosswind_limit_kt} kt`;
-  $("crosswind-load").dataset.tone = load > 1 ? "bad" : "warn";
+  $("crosswind-load").dataset.tone = load > 1 ? "bad" : load > 0.75 ? "warn" : "good";
   $("runway-table").tBodies[0].replaceChildren(...analysis.runways.map((runway) => {
     const button = el("button", { type: "button", className: "runway-button", text: runway.runway });
     button.setAttribute("aria-label", `Show runway ${runway.runway}`);
@@ -326,7 +326,7 @@ function renderNetwork() {
   const parts = groups.map(({ category, airports }) => [CATEGORY_TONE[category], airports.length]);
   if (known) segments($("network-bar"), [...parts, ["unknown", total - known]], total);
   $("network-counts").replaceChildren(...groups.map(({ category, airports }) => {
-    const badge = el("i", { ariaHidden: "true" }, planeIcon());
+    const badge = el("i", { ariaHidden: "true" });
     badge.dataset.tone = CATEGORY_TONE[category];
     const item = el("li", {}, badge, el("strong", { text: airports.length }), el("span", { text: category }));
     item.title = airports.map((airport) => airport.city).join(", ") || "None";
@@ -357,11 +357,15 @@ function renderFlight() {
     ["Destination", findAirport(fields.destination.value)],
     ["Alternate", findAirport(state.plan?.alternate ?? fields.alternate.value)],
   ];
-  $("flight-span").replaceChildren(...(state.plan
-    ? [el("span", { text: `${number(state.plan.distance_nm)} NM` }), planeIcon(), el("span", { text: durationText(state.plan.ete_minutes) })] : []));
+  const end = (airport) => el("div", { className: "journey-end" },
+    el("strong", { text: airport?.city ?? "Not set" }), el("span", { text: airport?.icao ?? "" }));
+  $("journey").replaceChildren(end(stops[0][1]),
+    el("div", { className: "leg" }, planeIcon(), el("p", {
+      text: state.plan ? `${number(state.plan.distance_nm)} NM, ${durationText(state.plan.ete_minutes)}` : "No plan yet",
+    })), end(stops[1][1]));
   const focused = [...$("flight-cards").children].indexOf(document.activeElement);
   $("flight-cards").replaceChildren(...stops.map(([role, airport]) => {
-    if (!airport) return el("div", { className: "stop well" }, el("span", { className: "role", text: role }), el("strong", { text: "Not set" }));
+    if (!airport) return el("div", { className: "stop" }, el("span", { className: "role", text: role }), el("strong", { text: "Not set" }));
     const station = state.stations[airport.icao];
     const category = el("span", { className: "tag", text: station?.flight_category ?? (station ? "No category" : "No report") });
     category.dataset.tone = CATEGORY_TONE[station?.flight_category] ?? "unknown";
@@ -370,7 +374,7 @@ function renderFlight() {
     const wind = station?.wind;
     vane.append(wind?.direction_deg == null || wind.calm ? shape("circle", { cx: 20, cy: 20, r: 3, class: "vane-calm" })
       : shape("path", { d: "M20 31 13.5 11 20 15l6.5-4z", transform: `rotate(${wind.direction_deg} 20 20)` }));
-    const card = el("button", { type: "button", className: "stop well" },
+    const card = el("button", { type: "button", className: "stop" },
       el("span", { className: "role", text: role }),
       el("strong", { text: airport.city }, el("small", { text: airport.icao })),
       category,

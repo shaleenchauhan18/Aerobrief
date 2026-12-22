@@ -48,7 +48,7 @@ function stationCard(icao, scenario) {
   const role = icao === scenario.departure ? "Departure" : icao === scenario.destination ? "Destination" : scenario.alternates.length ? "Possible alternate" : "Alternate";
   const strips = [...new Set(runways.map(({ strip }) => strip))].join(", ");
   const ils = ["CAT III", "CAT II", "CAT I"].find((category) => runways.some((runway) => runway.ils === category));
-  return el("article", { className: "well station" },
+  return el("article", { className: "station" },
     el("p", { className: "role", text: role }),
     el("h3", { text: airport.city }),
     el("p", { className: "muted", text: `Runways ${strips}. ${ils ? `Best landing system: ${ils}.` : "No ILS listed."}` }),
@@ -96,7 +96,7 @@ export function initPractice(root, scenarios, fleet) {
 
     const title = el("h2", { text: scenario.title, tabIndex: -1 });
     const situation = el("div", { className: "panel situation" },
-      el("div", { className: "panel-head" }, title, el("p", { className: "chip-well", text: `Scenario ${index + 1} of ${scenarios.length}` })),
+      el("div", { className: "panel-head" }, title, el("p", { className: "note", text: `Scenario ${index + 1} of ${scenarios.length}` })),
       el("p", { className: "headline", text: scenario.story }),
       el("dl", { className: "facts" },
         fact("Aircraft", aircraft.name), fact("Time now", bothTimes(scenario.time)),

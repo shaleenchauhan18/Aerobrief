@@ -75,7 +75,6 @@ export class WindRose {
       const stream = shape("line", {
         x1: CENTRE + offset, y1: CENTRE - reach, x2: CENTRE + offset, y2: CENTRE + reach, class: "rose-stream",
       });
-      stream.style.animationDelay = `${-Math.abs(offset * 7) % 1700}ms`;
       group.append(stream);
     }
     group.append(shape("path", { d: "M186 26H214L200 56Z", class: "rose-pointer" }));
