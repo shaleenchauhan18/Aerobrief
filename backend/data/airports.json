@@ -684,6 +684,40 @@
           ]
         }
       ]
+    },
+    {
+      "icao": "VEBS",
+      "iata": "BBI",
+      "aliases": [],
+      "name": "Biju Patnaik Intl",
+      "city": "Bhubaneswar",
+      "latitude": 20.25102,
+      "longitude": 85.81475,
+      "elevation_ft": 138,
+      "magnetic_variation": -0.4,
+      "runways": [
+        {
+          "id": "14/32",
+          "length_ft": 9003,
+          "width_ft": 150,
+          "ends": [
+            {
+              "ident": "14",
+              "heading_true": 143.8,
+              "heading_magnetic": 144.2,
+              "ils": "CAT I",
+              "ils_verified": false
+            },
+            {
+              "ident": "32",
+              "heading_true": 323.8,
+              "heading_magnetic": 324.2,
+              "ils": null,
+              "ils_verified": false
+            }
+          ]
+        }
+      ]
     }
   ]
 }

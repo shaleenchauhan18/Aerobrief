@@ -209,7 +209,7 @@ def test_blank_alternate_falls_back_to_nearest(client, upstream):
     upstream.metar, upstream.taf = httpx.Response(204), httpx.Response(204)
     body = plan(client).json()
     assert body["alternate"] == "VAPO" and body["alternate_basis"] == "nearest"
-    assert plan(client, destination="VECC").json()["alternate_basis"] == "nearest"
+    assert plan(client, destination="VECC").json()["alternate"] == "VEBS"
     assert plan(client, sample=True).json()["alternate_weather_source"] == "sample"
 
 
@@ -225,7 +225,8 @@ def test_alternates_options(client, upstream):
     codes = {a["icao"] for a in alternates(client, departure="VIJP").json()["alternates"]}
     assert "VIJP" not in codes and "VIDP" not in codes
     assert alternates(client, destination="VAGO", sample=True).json()["destination"] == "VOGO"
-    assert alternates(client, destination="VECC").json()["alternates"] == []
+    assert alternates(client, destination="VIDP", max_distance_nm=50).json()["alternates"] == []
+    assert [a["icao"] for a in alternates(client, destination="VECC").json()["alternates"]] == ["VEBS"]
 
 
 @pytest.mark.parametrize("changes, status", [
@@ -272,7 +273,7 @@ def test_frontend_files_are_revalidated(client):
 
 def test_docs_and_health(client):
     assert client.get("/docs").status_code == 200
-    assert client.get("/api/health").json() == {"status": "ok", "airports": 15}
+    assert client.get("/api/health").json() == {"status": "ok", "airports": 16}
 
 
 def test_cache_expiry_and_single_flight():

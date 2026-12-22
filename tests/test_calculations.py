@@ -192,7 +192,7 @@ def test_alternate_on_arrival(now, arrival, status, caution):
 
 def test_dataset():
     required = {"VIDP", "VABB", "VOBL", "VOMM", "VECC", "VOHS", "VAAH", "VIAR", "VIJP", "VILK",
-                "VOGO", "VOCI", "VOTV", "VAPO", "VIGR"}
+                "VOGO", "VOCI", "VOTV", "VAPO", "VIGR", "VEBS"}
     assert set(BY_ICAO) == required and "VAGO" in BY_ICAO["VOGO"]["aliases"]
     for airport in AIRPORTS:
         assert 6 < airport["latitude"] < 36 and 68 < airport["longitude"] < 98

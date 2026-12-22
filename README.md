@@ -1,6 +1,6 @@
 # AeroBrief
 
-Live flight dispatch, METAR/TAF decoding and approach minima for 15 Indian airports, with a page for each step.
+Live flight dispatch, METAR/TAF decoding and approach minima for 16 Indian airports, with a page for each step.
 
 > **Training and study use only.** AeroBrief is not approved for operational flight planning.
 
@@ -24,7 +24,7 @@ AeroBrief brings those answers together, shows how each was reached, and exports
 - **Route map:** great-circle route over satellite imagery, with airports coloured by flight category.
 - **Go/no-go check:** one result for the planned flight, with the reasons for the aircraft and each airport.
 - **Flight at a glance:** current weather at the departure, destination and alternate.
-- **Network status:** how many of the 15 airports are VFR, MVFR, IFR and LIFR now.
+- **Network status:** how many of the 16 airports are VFR, MVFR, IFR and LIFR now.
 - **Fuel planner:** Cessna 172S, Airbus A320 and Boeing 737-800, with alternate and reserve fuel.
 - **Alternate finder:** airports within 250 NM ranked by distance and the weather forecast for when the flight would get there.
 - **Forecast charts:** 24 hours of visibility and wind, shaded below IFR and CAT I minima.
@@ -189,6 +189,7 @@ Each weather request has 4 seconds to connect, 8 seconds per read and 12 seconds
 
 ## Known limits
 
+- **Bhubaneswar:** published sources disagree on its landing systems. Runway 14 is listed as CAT I, unconfirmed, and runway 32 with no ILS. The unlit 4,524 ft runway 05/23 is left out.
 - **ILS categories:** most are unconfirmed and marked `*`. `ils_verified` in [`airports.json`](backend/data/airports.json) records which ones are confirmed. Check AIP India.
 - **Aircraft figures:** typical planning values, not flight manual data.
 - **Fuel:** assumes still air and a direct route.
