@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { dispatchAlerts } from "../frontend/brief.js";
-import { buildTafTimeline } from "../frontend/charts.js";
+import { buildTafTimeline, hourlyWind } from "../frontend/charts.js";
 import { topOfDescent, trueAirspeed, windCorrection } from "../frontend/e6b.js";
 
 const at = (hour) => new Date(Date.UTC(2026, 11, 22, hour)).toISOString();
@@ -54,6 +54,19 @@ test("TEMPO overlays without changing prevailing conditions", () => {
   assert.equal(stateAt(timeline, 11).prevailing.visibility, 6000);
   assert.equal(stateAt(timeline, 13).temporary, null);
   assert.deepEqual(timeline.periods, [{ level: "cat1", from: ms(10), to: ms(13) }]);
+});
+
+test("hourly wind keeps the prevailing speed apart from gust and temporary peaks", () => {
+  const hours = hourlyWind(buildTafTimeline(taf([
+    group("BASE", 6, 36, wind(8, 18)),
+    group("FM", 9, 36, wind(5)),
+    group("TEMPO", 10, 11, wind(15, 25)),
+  ]), ms(6)));
+  assert.equal(hours.length, 24);
+  assert.deepEqual([6, 9, 10, 11].map((h) => hours[h - 6].speed), [8, 5, 5, 5]);
+  assert.deepEqual([6, 9, 10, 11].map((h) => hours[h - 6].peak), [18, 5, 25, 5]);
+  const silent = hourlyWind(buildTafTimeline(taf([group("BASE", 6, 36, visibility(6000))]), ms(6)));
+  assert.deepEqual([silent[0].speed, silent[0].peak], [null, null]);
 });
 
 test("FM replaces conditions at once, and thresholds are exclusive", () => {

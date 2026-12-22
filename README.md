@@ -6,7 +6,7 @@ Live flight dispatch, METAR/TAF decoding and approach minima for 15 Indian airpo
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/YOUR-USERNAME/aerobrief)
 
-![Delhi weather with the runway compass](docs/screenshots/dashboard.png)
+![Delhi weather with the runway compass and network status](docs/screenshots/dashboard.png)
 
 ## The problem
 
@@ -22,6 +22,7 @@ AeroBrief brings those answers together, shows how each was reached, and exports
 - **Runway wind:** headwind and crosswind for every runway end, the best runway, and an SVG wind-rose.
 - **Atmosphere and risk:** pressure and density altitude, cloud base, radiation fog and icing.
 - **Route map:** great-circle route with airports coloured by flight category.
+- **Network status:** how many of the 15 airports are VFR, MVFR, IFR and LIFR now.
 - **Fuel planner:** Cessna 172S, Airbus A320 and Boeing 737-800, with alternate and reserve fuel.
 - **Alternate finder:** airports within 250 NM ranked by distance and weather margin.
 - **Forecast charts:** 24 hours of visibility and wind, shaded below IFR and CAT I minima.
@@ -175,4 +176,4 @@ Each weather request has 4 seconds to connect, 8 seconds per read and 12 seconds
 
 ## Data sources
 
-Weather: [AviationWeather.gov](https://aviationweather.gov/data/api/). Runways: [OurAirports](https://ourairports.com/data/) (public domain). Magnetic variation: World Magnetic Model 2025. Coastline: [Natural Earth](https://www.naturalearthdata.com/) (public domain), simplified and stored in `frontend/land.json`. Typeface: [B612](https://b612-font.com/), designed for Airbus cockpit displays.
+Weather: [AviationWeather.gov](https://aviationweather.gov/data/api/). Runways: [OurAirports](https://ourairports.com/data/) (public domain). Magnetic variation: World Magnetic Model 2025. Coastline: [Natural Earth](https://www.naturalearthdata.com/) (public domain), simplified and stored in `frontend/land.json`. Typefaces: [Geist](https://vercel.com/font), and [B612 Mono](https://b612-font.com/), from the family designed for Airbus cockpit displays, for raw reports.

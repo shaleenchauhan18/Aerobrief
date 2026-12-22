@@ -90,6 +90,21 @@ export function buildTafTimeline(taf, now = Date.now()) {
   return { start, end, points, periods };
 }
 
+/** One bar per hour: the prevailing wind, and the highest value once gusts and temporary changes are included. */
+export function hourlyWind({ start, end, points }) {
+  const hours = [];
+  for (let from = start; from < end; from += HOUR) {
+    const to = Math.min(from + HOUR, end);
+    // The state at the start of the hour also counts, and is always one of the points.
+    const inside = points.filter((point) => point.time >= from && point.time < to);
+    const speed = highest(...inside.map((point) => point.prevailing.speed));
+    const peak = highest(...inside.flatMap(({ prevailing, temporary }) =>
+      [prevailing.speed, prevailing.gust, temporary?.speed, temporary?.gust]));
+    hours.push({ from, to, speed, peak });
+  }
+  return hours;
+}
+
 function draw(id, config) {
   const box = document.getElementById(`${id}-box`);
   box.hidden = !window.Chart || !config;
@@ -108,9 +123,13 @@ function baseOptions(title, unit, legend) {
     animation: still ? false : { duration: 300 },
     interaction: { mode: "index", axis: "y", intersect: false },
     plugins: {
-      title: { display: true, text: title, align: "start", color: token("--ink"), font: { ...font, size: 15, weight: 700 } },
+      title: { display: true, text: title, align: "start", color: token("--ink"), font: { ...font, size: 13, weight: 500 }, padding: { bottom: 4 } },
       legend: { display: legend, position: "top", align: "start", labels: { color: muted, font, boxWidth: 10, boxHeight: 10 } },
-      tooltip: { callbacks: { label: (item) => `${item.dataset.label}: ${item.formattedValue} ${unit}` } },
+      tooltip: {
+        backgroundColor: token("--pop"), titleColor: token("--ink"), bodyColor: token("--ink"), borderColor: token("--edge"), borderWidth: 1,
+        padding: 12, cornerRadius: 10, boxPadding: 6, usePointStyle: true, titleFont: { ...font, weight: 500 }, bodyFont: font,
+        callbacks: { label: (item) => `${item.dataset.label}: ${item.formattedValue} ${unit}` },
+      },
     },
     scales: {
       x: {
@@ -132,10 +151,19 @@ function series(points, pick) {
 
 function line(label, data, color, dashed = false) {
   return {
-    label, data, borderColor: color, backgroundColor: color, borderWidth: 3, borderDash: dashed ? [5, 4] : [],
+    label, data, borderColor: color, backgroundColor: color, borderWidth: 2, borderDash: dashed ? [5, 4] : [],
     stepped: "before", pointRadius: 0, pointHoverRadius: 4, pointHitRadius: 10, spanGaps: false,
   };
 }
+
+/** Fill that fades towards the axis, recomputed when the chart is resized. */
+const fade = (from, to) => ({ chart }) => {
+  if (!chart.chartArea) return from;
+  const gradient = chart.ctx.createLinearGradient(0, chart.chartArea.top, 0, chart.chartArea.bottom);
+  gradient.addColorStop(0, from);
+  gradient.addColorStop(1, to);
+  return gradient;
+};
 
 const minimaBands = (periods) => ({
   id: "minimaBands",
@@ -180,14 +208,17 @@ function trendOptions(title, unit, timeline, yMax) {
   Object.assign(options.plugins.legend.labels, {
     usePointStyle: true, pointStyle: "line", pointStyleWidth: 28,
     generateLabels: (chart) => window.Chart.defaults.plugins.legend.labels.generateLabels(chart)
-      .map((item) => ({ ...item, lineDash: chart.data.datasets[item.datasetIndex].borderDash })),
+      .map((item) => {
+        const { borderDash, borderColor } = chart.data.datasets[item.datasetIndex];
+        return borderColor ? { ...item, lineDash: borderDash, strokeStyle: borderColor } : { ...item, lineWidth: 0 };
+      }),
   });
   options.interaction = { mode: "index", intersect: false };
   options.plugins.tooltip.callbacks.title = ([item]) =>
-    `${utc(item.parsed.x, { day: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(", ", " ")} UTC`;
+    item && `${utc(item.parsed.x, { day: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(", ", " ")} UTC`;
   options.scales = {
     x: {
-      ...y, type: "linear", min: timeline.start, max: timeline.end,
+      ...y, type: "linear", offset: false, grid: { display: false, offset: false }, min: timeline.start, max: timeline.end,
       afterBuildTicks: (axis) => {
         const ticks = [];
         for (let t = Math.ceil(timeline.start / (3 * HOUR)) * 3 * HOUR; t <= timeline.end; t += 3 * HOUR) ticks.push({ value: t });
@@ -205,7 +236,7 @@ export function drawTafCharts(timeline) {
   const has = (pick) => points.some((point) => pick(point) != null);
   const first = token("--series-1");
   const windColor = token("--series-2");
-  const gustColor = token("--series-3");
+  const peakColor = token("--series-3");
 
   const visibility = (p) => p.prevailing.visibility;
   const temporaryVisibility = (p) => p.temporary?.visibility;
@@ -213,7 +244,7 @@ export function drawTafCharts(timeline) {
     type: "line",
     data: {
       datasets: [
-        line("Visibility", series(points, visibility), first),
+        { ...line("Visibility", series(points, visibility), first), fill: "origin", backgroundColor: fade(token("--fill-1"), "transparent") },
         ...(has(temporaryVisibility) ? [line("Temporary visibility", series(points, temporaryVisibility), first, true)] : []),
       ],
     },
@@ -221,21 +252,30 @@ export function drawTafCharts(timeline) {
     plugins: [minimaBands(timeline.periods), minimaLines],
   } : null);
 
-  const speed = (p) => p.prevailing.speed;
-  const gust = (p) => p.prevailing.gust;
-  const temporarySpeed = (p) => p.temporary?.speed;
-  const temporaryGust = (p) => p.temporary?.gust;
-  draw("taf-wind-chart", has(speed) || has(temporarySpeed) ? {
-    type: "line",
+  const hours = timeline ? hourlyWind(timeline) : [];
+  const hasWind = hours.some((hour) => hour.peak != null);
+  const bars = (label, pick, color, order) => ({
+    label, order, grouped: false, data: hours.map((hour) => ({ x: hour.from + HOUR / 2, y: pick(hour) })),
+    backgroundColor: color, borderRadius: { topLeft: 3, topRight: 3 }, barPercentage: 0.55, categoryPercentage: 1, pointStyle: "rectRounded",
+  });
+  const options = hasWind && trendOptions("Wind by hour (kt)", "kt", timeline, { suggestedMax: 20 });
+  if (options) {
+    options.plugins.legend.labels = { ...options.plugins.legend.labels, pointStyle: "rectRounded", pointStyleWidth: 10 };
+    options.plugins.tooltip.callbacks.title = ([item]) => {
+      const hour = hours[item?.dataIndex];
+      return hour && `${utc(hour.from, { hour: "2-digit", minute: "2-digit" })} to ${utc(hour.to, { hour: "2-digit", minute: "2-digit" })} UTC`;
+    };
+  }
+  draw("taf-wind-chart", hasWind ? {
+    type: "bar",
     data: {
       datasets: [
-        line("Wind speed", series(points, speed), windColor),
-        ...(has(gust) ? [line("Gusts", series(points, gust), gustColor)] : []),
-        ...(has(temporarySpeed) ? [line("Temporary wind", series(points, temporarySpeed), windColor, true)] : []),
-        ...(has(temporaryGust) ? [line("Temporary gusts", series(points, temporaryGust), gustColor, true)] : []),
+        bars("Wind", (hour) => hour.speed, fade(windColor, token("--fill-2")), 1),
+        ...(hours.some((hour) => hour.peak > hour.speed)
+          ? [bars("Peak, with gusts and temporary changes", (hour) => hour.peak, peakColor, 2)] : []),
       ],
     },
-    options: trendOptions("Wind speed and gusts (kt)", "kt", timeline, { suggestedMax: 20 }),
+    options,
     plugins: [minimaBands(timeline.periods)],
   } : null);
 }

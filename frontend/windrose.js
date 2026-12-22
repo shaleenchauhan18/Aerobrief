@@ -1,7 +1,7 @@
 const NS = "http://www.w3.org/2000/svg";
 const CENTRE = 200;
 
-function shape(tag, attributes = {}, text) {
+export function shape(tag, attributes = {}, text) {
   const node = document.createElementNS(NS, tag);
   for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
   if (text !== undefined) node.textContent = text;
@@ -12,6 +12,15 @@ const point = (degrees, radius) => {
   const angle = (degrees * Math.PI) / 180;
   return [CENTRE + radius * Math.sin(angle), CENTRE - radius * Math.cos(angle)];
 };
+
+/** Circular arc between two bearings, measured clockwise from the top. */
+export function arcPath(cx, cy, radius, from, to) {
+  const at = (bearing) => {
+    const angle = (bearing * Math.PI) / 180;
+    return `${(cx + radius * Math.sin(angle)).toFixed(2)} ${(cy - radius * Math.cos(angle)).toFixed(2)}`;
+  };
+  return `M${at(from)}A${radius} ${radius} 0 ${to - from > 180 ? 1 : 0} 1 ${at(to)}`;
+}
 
 export const degrees = (value) => String(Math.round(value) % 360 || 360).padStart(3, "0") + "°";
 
@@ -136,6 +145,12 @@ export class WindRose {
     };
     const margin = item("Crosswind limit", `${limit} kt`, verdict);
     margin.querySelector("dd").dataset.tone = tone;
+    const bar = document.createElement("span");
+    bar.className = `bar${load > 1 ? " over" : ""}`;
+    bar.setAttribute("aria-hidden", "true");
+    bar.append(document.createElement("i"));
+    bar.firstChild.style.width = `${Math.min(100, load * 100)}%`;
+    margin.append(bar);
     this.readout.replaceChildren(
       item(tail ? "Tailwind" : "Headwind", known ? `${Math.abs(runway.headwind_kt)} kt` : "–",
         `Runway ${runway.runway}, ${degrees(runway.heading_magnetic)} magnetic`),
