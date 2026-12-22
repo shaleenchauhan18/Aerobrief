@@ -40,6 +40,7 @@ LATEST_DEPARTURE = timedelta(hours=48)
 
 DATASET = json.loads((ROOT / "data" / "airports.json").read_text(encoding="utf-8"))
 SAMPLES = json.loads((ROOT / "data" / "samples.json").read_text(encoding="utf-8"))
+SCENARIOS = json.loads((ROOT / "data" / "scenarios.json").read_text(encoding="utf-8"))
 AIRPORTS = DATASET["airports"]
 AIRPORT_INDEX = {
     code: airport for airport in AIRPORTS for code in (airport["icao"], *airport["aliases"])
@@ -224,11 +225,12 @@ def recall(product: str, stations: list[str]) -> tuple[dict[str, str], datetime]
 def build_briefing(
     airport: dict, raw_metar: str | None, raw_taf: str | None, source: str, notices: list[str],
     delayed_since: datetime | None = None, longer_taf: DecodedTaf | None = None,
+    reference: datetime | None = None,
 ) -> dict:
     metar = taf = None
     if raw_metar:
         try:
-            metar = decode_metar(raw_metar)
+            metar = decode_metar(raw_metar, reference)
         except ValueError:
             logger.exception("Could not decode METAR %r", raw_metar)
             notices.append("The METAR could not be decoded; see the raw report.")
@@ -236,7 +238,7 @@ def build_briefing(
         notices.append("No current METAR is available for this station.")
     if raw_taf:
         try:
-            taf = decode_taf(raw_taf)
+            taf = decode_taf(raw_taf, reference)
         except ValueError:
             logger.exception("Could not decode TAF %r", raw_taf)
             notices.append("The TAF could not be decoded; see the raw report.")
@@ -602,6 +604,43 @@ async def route_alternates(request: AlternatesRequest) -> dict:
         "minima": {"with_ils": ALTERNATE_MINIMA[True], "without_ils": ALTERNATE_MINIMA[False]},
         "alternates": alternates,
     }
+
+
+def build_scenario(scenario: dict) -> dict:
+    """A practice flight with fixed weather, decoded and planned like a live one but at its own time."""
+    now = datetime.fromisoformat(scenario["time"])
+    preset = AIRCRAFT[scenario["aircraft"]]
+    stations = {
+        icao: build_briefing(
+            AIRPORT_INDEX[icao], raw["metar"], raw["taf"], "sample", [], reference=now
+        )
+        for icao, raw in scenario["reports"].items()
+    }
+    departure, destination, alternate = (
+        AIRPORT_INDEX[scenario[role]] for role in ("departure", "destination", "alternate")
+    )
+    plan = plan_flight(
+        preset, departure, destination, alternate, preset.default_altitude_ft, preset.default_payload_kg
+    )
+    options = [AIRPORT_INDEX[choice["alternate"]] for choice in scenario["choices"] if "alternate" in choice]
+    arrival = now + timedelta(minutes=plan["ete_minutes"])
+    alternates = rank_alternates(
+        destination, options, {icao: station["metar"] for icao, station in stations.items()},
+        preset.crosswind_limit_kt, preset.min_runway_ft,
+        forecasts={icao: station["taf"] for icao, station in stations.items()}, now=now,
+        arrival_at=lambda airport, distance: arrival + timedelta(hours=leg_profile(
+            preset, distance, preset.alternate_altitude_ft, destination["elevation_ft"], airport["elevation_ft"],
+        )["hours"]),
+    )
+    return {
+        **{key: value for key, value in scenario.items() if key not in {"reports", "answer"}},
+        "plan": plan, "stations": stations, "alternates": alternates,
+    }
+
+
+@app.get("/api/scenarios", tags=["training"], summary="Practice flights with fixed weather")
+async def scenarios() -> list[dict]:
+    return [build_scenario(scenario) for scenario in SCENARIOS]
 
 
 app.mount("/", FrontendFiles(directory=ROOT.parent / "frontend", html=True), name="frontend")

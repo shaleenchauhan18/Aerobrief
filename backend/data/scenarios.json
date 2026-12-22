@@ -1,0 +1,79 @@
+[
+  {
+    "id": "fog-cessna",
+    "title": "Morning fog in a small aircraft",
+    "story": "It is a January morning in Delhi and you can barely see across the apron. You want to fly a Cessna to Jaipur, where the sky is clear.",
+    "aircraft": "C172", "time": "2026-01-10T03:00:00Z",
+    "departure": "VIDP", "destination": "VIJP", "alternate": "VIGR",
+    "reports": {
+      "VIDP": {"metar": "METAR VIDP 100300Z 00000KT 0200 R28/0250N FG VV001 08/08 Q1018 NOSIG", "taf": "TAF VIDP 100200Z 1003/1015 00000KT 0200 FG VV001 BECMG 1005/1007 1200 BR BECMG 1008/1010 27005KT 5000 HZ NSC"},
+      "VIJP": {"metar": "METAR VIJP 100300Z 27006KT 5000 HZ NSC 14/06 Q1019 NOSIG", "taf": "TAF VIJP 100200Z 1003/1015 27006KT 5000 HZ NSC"},
+      "VIGR": {"metar": "METAR VIGR 100300Z 24005KT 5000 HZ NSC 14/06 Q1019", "taf": "TAF VIGR 100200Z 1003/1015 24005KT 5000 HZ NSC"}
+    },
+    "choices": [{"delay_hours": 0}, {"delay_hours": 3}, {"delay_hours": 7}],
+    "answer": 2,
+    "lesson": "Fog lifts slowly. Three hours later the forecast still allows fog, because the change to better weather is only just starting. A Cessna cannot use the low-visibility landing system that an airliner can, so it has to wait until the fog has gone."
+  },
+  {
+    "id": "fog-airliner",
+    "title": "The same fog in an airliner",
+    "story": "It is the same foggy morning in Delhi. This time you are in Mumbai with an Airbus A320 and a crew approved for low-visibility landings, and Delhi is your destination.",
+    "aircraft": "A320", "time": "2026-01-10T03:00:00Z",
+    "departure": "VABB", "destination": "VIDP", "alternate": "VIJP",
+    "reports": {
+      "VABB": {"metar": "METAR VABB 100300Z 09005KT 5000 HZ NSC 22/14 Q1014 NOSIG", "taf": "TAF VABB 100200Z 1003/1015 09005KT 5000 HZ NSC"},
+      "VIDP": {"metar": "METAR VIDP 100300Z 00000KT 0200 R28/0250N FG VV001 08/08 Q1018 NOSIG", "taf": "TAF VIDP 100200Z 1003/1015 00000KT 0200 FG VV001 BECMG 1005/1007 1200 BR BECMG 1008/1010 27005KT 5000 HZ NSC"},
+      "VIJP": {"metar": "METAR VIJP 100300Z 27006KT 5000 HZ NSC 14/06 Q1019 NOSIG", "taf": "TAF VIJP 100200Z 1003/1015 27006KT 5000 HZ NSC"}
+    },
+    "choices": [{"delay_hours": 0}, {"delay_hours": 3}, {"delay_hours": 7}],
+    "answer": 0,
+    "lesson": "Weather limits depend on the aircraft, the crew and the runway, not on the weather alone. Delhi has CAT III runways, which guide a suitably equipped airliner down in very low visibility. It still needs care, and Jaipur is clear if the landing does not work out."
+  },
+  {
+    "id": "crosswind",
+    "title": "Wind across the runway",
+    "story": "It is a hot, windy afternoon in May. You are in Mumbai with a Cessna and want to make the short hop to Pune. Visibility is excellent everywhere.",
+    "aircraft": "C172", "time": "2026-05-14T09:00:00Z",
+    "departure": "VABB", "destination": "VAPO", "alternate": "VOGO",
+    "reports": {
+      "VABB": {"metar": "METAR VABB 140900Z 26008KT 7000 SCT040 33/24 Q1007 NOSIG", "taf": "TAF VABB 140800Z 1409/1421 26008KT 7000 SCT040"},
+      "VAPO": {"metar": "METAR VAPO 140900Z 19020KT 8000 SCT040 36/12 Q1006 NOSIG", "taf": "TAF VAPO 140800Z 1409/1421 19020KT 8000 SCT040 BECMG 1411/1413 19008KT"},
+      "VOGO": {"metar": "METAR VOGO 140900Z 27008KT 7000 SCT040 33/24 Q1008 NOSIG", "taf": "TAF VOGO 140800Z 1409/1421 27008KT 7000 SCT040"}
+    },
+    "choices": [{"delay_hours": 0}, {"delay_hours": 2}, {"delay_hours": 5}],
+    "answer": 2,
+    "lesson": "Good visibility does not make a landing safe. Pune's runway points east and west, so a wind from the south blows straight across it. At 20 knots it is over the Cessna's 15 knot limit, and only the last choice arrives after it has eased."
+  },
+  {
+    "id": "storm",
+    "title": "A storm on the way",
+    "story": "It is an April afternoon in Delhi, and Kolkata is hot and humid. At this time of year, violent storms often build there late in the day. Your A320 is fuelled and ready.",
+    "aircraft": "A320", "time": "2026-04-20T08:00:00Z",
+    "departure": "VIDP", "destination": "VECC", "alternate": "VEBS",
+    "reports": {
+      "VIDP": {"metar": "METAR VIDP 200800Z 29010KT 6000 NSC 38/10 Q1004 NOSIG", "taf": "TAF VIDP 200500Z 2006/2112 29010KT 6000 NSC"},
+      "VECC": {"metar": "METAR VECC 200800Z 18010KT 6000 SCT040 35/25 Q1003 NOSIG", "taf": "TAF VECC 200500Z 2006/2112 18010KT 6000 SCT040 TEMPO 2011/2015 30025G45KT 1500 TSRA BKN030CB"},
+      "VEBS": {"metar": "METAR VEBS 200800Z 18010KT 6000 SCT040 34/25 Q1004 NOSIG", "taf": "TAF VEBS 200500Z 2006/2112 18010KT 6000 SCT040"}
+    },
+    "choices": [{"delay_hours": 0}, {"delay_hours": 2}, {"delay_hours": 8}],
+    "answer": 0,
+    "lesson": "Waiting is not always the safer choice. Leaving now lands before the storms are expected, while waiting two hours arrives in the middle of them. If you miss that gap, the next chance is late in the evening, after they have passed."
+  },
+  {
+    "id": "alternate",
+    "title": "Where would you divert?",
+    "story": "It is a winter evening and your A320 is about to leave Mumbai for Delhi. Delhi is hazy but open. You need a backup airport in case that changes before you land.",
+    "aircraft": "A320", "time": "2026-01-10T14:00:00Z",
+    "departure": "VABB", "destination": "VIDP", "alternate": "VILK",
+    "reports": {
+      "VABB": {"metar": "METAR VABB 101400Z 32006KT 4000 HZ NSC 27/15 Q1012 NOSIG", "taf": "TAF VABB 101100Z 1012/1118 32006KT 4000 HZ NSC"},
+      "VIDP": {"metar": "METAR VIDP 101400Z 27004KT 2500 HZ NSC 14/09 Q1017 NOSIG", "taf": "TAF VIDP 101100Z 1012/1118 27004KT 2500 HZ NSC BECMG 1020/1022 0400 FG"},
+      "VIJP": {"metar": "METAR VIJP 101400Z 27004KT 4000 HZ NSC 15/11 Q1017 NOSIG", "taf": "TAF VIJP 101100Z 1012/1118 27004KT 4000 HZ NSC BECMG 1014/1016 0300 FG"},
+      "VILK": {"metar": "METAR VILK 101400Z 27004KT 3000 HZ NSC 16/10 Q1016 NOSIG", "taf": "TAF VILK 101100Z 1012/1118 27004KT 3500 HZ NSC"},
+      "VIAR": {"metar": "METAR VIAR 101400Z 00000KT 0600 FG NSC 09/09 Q1018 NOSIG", "taf": "TAF VIAR 101100Z 1012/1118 00000KT 0500 FG"}
+    },
+    "choices": [{"alternate": "VIJP"}, {"alternate": "VILK"}, {"alternate": "VIAR"}],
+    "answer": 1,
+    "lesson": "Judge an alternate by the weather when you would get there, not the weather now. Jaipur is closest and looks best at the moment, but fog is forecast to form there before you could arrive. Lucknow is farther away and stays usable."
+  }
+]

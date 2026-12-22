@@ -1,5 +1,9 @@
 import asyncio
+import json
+import shutil
+import subprocess
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 import pytest
@@ -388,6 +392,28 @@ def test_an_outage_ranks_alternates_on_recent_real_reports(client, upstream):
         assert find(body, "VIJP")["status"] == status
         main.cache.clear()
         main.last_reports.clear()
+
+
+def test_scenarios_decode_fully_at_their_own_time(client, upstream):
+    scenarios = client.get("/api/scenarios").json()
+    assert len(scenarios) == len(main.SCENARIOS) and upstream.calls == 0
+    for scenario in scenarios:
+        assert scenario["plan"]["feasible"] and "answer" not in scenario
+        for station in scenario["stations"].values():
+            reports = [station["metar"], *station["taf"]["periods"]]
+            assert not station["notices"] and not any(report["unparsed"] for report in reports)
+            assert station["metar"]["observed_at"] == scenario["time"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node to run the page's marking rules")
+def test_scenario_answers_match_the_go_no_go_rules(client):
+    """Changing a threshold must not leave a scenario teaching the wrong answer."""
+    data = {"scenarios": client.get("/api/scenarios").json(), "aircraft": client.get("/api/aircraft").json()}
+    result = subprocess.run(
+        ["node", str(Path(__file__).with_name("mark_scenarios.mjs"))], input=json.dumps(data),
+        capture_output=True, text=True, encoding="utf-8", check=True, timeout=30,
+    )
+    assert json.loads(result.stdout) == [[scenario["answer"]] for scenario in main.SCENARIOS]
 
 
 def test_slow_response_hits_overall_deadline(client, monkeypatch):

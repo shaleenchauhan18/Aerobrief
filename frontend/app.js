@@ -1,6 +1,7 @@
 import { dispatchAlerts, renderBrief } from "./brief.js";
 import { buildTafTimeline, drawTafCharts, FUEL_LABELS, visibilityBlocks } from "./charts.js";
 import { departureAdvice, departureOutlook, flightCheck } from "./check.js";
+import { initPractice } from "./scenarios.js";
 import { initE6B } from "./e6b.js";
 import {
   bothDayTimes, bothRange, bothTimes, durationText, el, fact, feet, indiaTime, leaveText, number, periodText, rvrText, skyText, visibilityText, windText,
@@ -1018,6 +1019,9 @@ async function start() {
   buildMap();
   applyAircraftDefaults();
   initE6B($("e6b"));
+  api("/api/scenarios").then((scenarios) => initPractice($("practice-body"), scenarios, state.aircraft)).catch((error) => {
+    $("practice-body").replaceChildren(el("p", { className: "panel error", text: `The scenarios could not be loaded: ${error.message}. Reload the page to try again.` }));
+  });
 
   $("airport-select").addEventListener("change", loadBriefing);
   $("sample-toggle").addEventListener("change", () => {

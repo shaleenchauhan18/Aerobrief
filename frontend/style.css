@@ -87,7 +87,8 @@ button { font-family: inherit; }
 .topbar nav a:hover { background-color: var(--inset); }
 .topbar nav a[aria-current] { background: var(--well); box-shadow: var(--well-edge); }
 .controls { display: flex; align-items: center; gap: 4px; }
-.clock { padding: 0 10px; font-weight: 400; white-space: nowrap; }
+/* Only the two-row bar has room for the clock. */
+.clock { display: none; padding: 0 10px; font-weight: 400; white-space: nowrap; }
 .icon-button { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; transition: background-color .2s; }
 .icon-button:hover { background: var(--inset); }
 .icon-button:disabled { opacity: .45; cursor: progress; }
@@ -306,6 +307,33 @@ td small { display: block; color: var(--muted); font-weight: 300; }
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 40px; padding: 10px var(--pad) 0; color: var(--muted); font-size: .875rem; }
 footer strong { color: var(--ink); font-weight: 400; }
 
+/* Practice */
+.practice-body { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(330px, 1fr); align-items: start; gap: var(--gap); }
+.practice h2:focus, .outcome:focus { outline: none; }
+.situation .facts { margin-top: 20px; }
+.stations { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 24px; }
+.station { min-width: 0; padding: 20px; }
+.station h3 { font-size: 1.25rem; }
+.station .muted, .periods { font-size: .875rem; }
+.station .now { display: grid; gap: 8px; margin: 14px 0 18px; }
+.station dt { color: var(--muted); font-size: .8125rem; }
+.station dd { font-weight: 400; line-height: 1.35; }
+.periods { display: grid; gap: 8px; margin-top: 6px; line-height: 1.45; }
+.steps { display: flex; gap: 8px; margin-bottom: 22px; }
+.step { width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--inset); color: var(--ink); font: 400 1rem var(--sans); cursor: pointer; }
+.step[data-tone] { background: var(--tone); color: #141416; }
+.step[aria-current] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.options { display: grid; gap: 14px; margin: 20px 0; }
+.option { width: 100%; min-height: 54px; padding: 12px 20px; border: 0; border-radius: 18px; background: var(--well); box-shadow: var(--well-edge); color: var(--ink); font: 400 1.0625rem var(--sans); text-align: left; cursor: pointer; transition: background-color .2s; }
+.option:hover:enabled { background: var(--inset); }
+.option:disabled { cursor: default; }
+.option[data-tone] { background: var(--tone); color: #141416; }
+.why { padding: 10px 6px 0; font-size: .9375rem; }
+.why > span { margin-left: 10px; font-weight: 400; }
+.why p { margin-top: 6px; color: var(--muted); line-height: 1.45; }
+.outcome { font-size: 1.625rem; font-weight: 500; }
+.answer .button { margin-top: 18px; }
+
 /* Calculators */
 .e6b form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 16px 14px; }
 .e6b h2, .e6b output { grid-column: 1 / -1; }
@@ -314,7 +342,7 @@ footer strong { color: var(--ink); font-weight: 400; }
 .e6b output[data-tone="bad"] { color: var(--bad); }
 
 @media (max-width: 1480px) {
-  .clock { display: none; }
+  .brand span { display: none; }
 }
 @media (max-width: 1360px) {
   :root { --gap: 16px; --pad: 22px; }
@@ -322,13 +350,13 @@ footer strong { color: var(--ink); font-weight: 400; }
   .brand span { display: none; }
   .topbar nav a { padding: 0 13px; }
 }
-@media (max-width: 1240px) {
+@media (max-width: 1320px) {
   .topbar { position: static; }
   .topbar { flex-wrap: wrap; }
   .topbar nav { order: 3; flex: 1 0 100%; overflow-x: auto; scrollbar-width: none; }
   .topbar nav a { flex: 1 0 auto; justify-content: center; }
   .brand span, .clock { display: block; }
-  .runways, .alternates, .trend, .e6b { grid-template-columns: minmax(0, 1fr); }
+  .runways, .alternates, .trend, .e6b, .practice-body { grid-template-columns: minmax(0, 1fr); }
   .chart + .chart { margin-top: 22px; }
 }
 @media (max-width: 760px) {
