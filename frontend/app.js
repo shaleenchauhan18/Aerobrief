@@ -1,8 +1,13 @@
-import { buildTafTimeline, drawFuelChart, drawTafCharts, drawWindChart, FUEL_LABELS } from "./charts.js";
+import { dispatchAlerts, renderBrief } from "./brief.js";
+import { buildTafTimeline, drawTafCharts, FUEL_LABELS } from "./charts.js";
 import { initE6B } from "./e6b.js";
+import {
+  dayTime, durationText, el, fact, feet, number, periodText, rvrText, skyText, visibilityText, windText,
+} from "./format.js";
 import { degrees, WindRose } from "./windrose.js";
 
 const REFRESH_MS = 5 * 60 * 1000;
+const REQUEST_TIMEOUT_MS = 30 * 1000;
 const CATEGORY_TONE = { VFR: "good", MVFR: "info", IFR: "bad", LIFR: "severe" };
 const ILS_TONE = { "CAT I": "good", "LVP Alert": "warn", "CAT II": "bad", "CAT III": "severe" };
 const RISK_TONE = { LOW: "good", MODERATE: "warn", HIGH: "bad", SEVERE: "severe", ACTIVE: "severe", UNKNOWN: "unknown" };
@@ -14,27 +19,21 @@ const state = {
 const rose = new WindRose($("windrose"));
 let network = null;
 
-function el(tag, { text, ...properties } = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), properties);
-  if (text !== undefined) node.textContent = text;
-  node.append(...children);
-  return node;
-}
-
 function setValue(id, text, tone) {
   $(id).textContent = text;
   if (tone) $(id).dataset.tone = tone;
   else delete $(id).dataset.tone;
 }
 
-function fact(term, value, detail) {
-  const dd = el("dd", { text: value });
-  if (detail) dd.append(el("small", { text: detail }));
-  return el("div", {}, el("dt", { text: term }), dd);
-}
-
-async function api(path, options) {
-  const response = await fetch(path, options);
+async function api(path, { signal, ...options } = {}) {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch(path, { ...options, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
+    throw new Error(error.name === "TimeoutError" ? "The server took too long to respond" : "The server could not be reached");
+  }
   const body = await response.json().catch(() => null);
   if (response.ok) return body;
   const detail = body?.detail;
@@ -45,38 +44,22 @@ async function api(path, options) {
   );
 }
 
-const number = (value) => value.toLocaleString("en-IN");
-const feet = (value) => (value == null ? "–" : `${number(value)} ft`);
-const clock = (iso, options) => new Date(iso).toLocaleString("en-GB", { timeZone: "UTC", ...options });
-const dayTime = (iso) => clock(iso, { day: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(", ", " ");
-
-function windText(wind) {
-  if (!wind) return "–";
-  if (wind.calm) return "Calm";
-  const direction = wind.variable ? "Variable" : wind.direction_deg == null ? "Direction missing" : degrees(wind.direction_deg);
-  return `${direction} at ${wind.speed_kt} kt${wind.gust_kt ? `, gusting ${wind.gust_kt}` : ""}`;
-}
-
-function visibilityText(visibility) {
-  if (!visibility) return "–";
-  if (visibility.meters >= 10000) return "10 km or more";
-  const prefix = visibility.qualifier ? `${visibility.qualifier} ` : "";
-  return `${prefix}${number(visibility.meters)} m`;
-}
-
-const cloudText = (layer) =>
-  `${layer.description} ${layer.base_ft_agl == null ? "(height unknown)" : feet(layer.base_ft_agl)}${layer.convective ? ` ${layer.convective}` : ""}`;
-
-const skyText = (report) =>
-  report.clouds.map(cloudText).join(", ") || (report.sky_clear ? "No significant cloud" : "–");
-
-function rvrText(rvr) {
-  const range = rvr.max_meters ? `${rvr.meters}–${rvr.max_meters}` : rvr.meters;
-  return `${rvr.runway}: ${rvr.qualifier ? `${rvr.qualifier} ` : ""}${range} m${rvr.trend ? `, ${rvr.trend}` : ""}`;
+function headline(metar, analysis) {
+  if (!metar) return "No current METAR. Use the forecast below, and treat conditions as unknown.";
+  const weather = metar.weather.map((w) => w.description).join(", ");
+  const sight = metar.visibility ? `${visibilityText(metar.visibility)} visibility` : "";
+  const first = [weather, sight].filter(Boolean).join(", ");
+  const best = analysis.runways.find((runway) => runway.best);
+  if (!best) return first && `${first}.`;
+  const reason = best.headwind_kt > 0 ? `with ${best.headwind_kt} kt of headwind`
+    : `in ${metar.wind.calm ? "calm" : "variable"} wind`;
+  return `${first ? `${first}. ` : ""}Runway ${best.runway} is the best choice ${reason}.`;
 }
 
 function renderSummary({ airport, metar, source, notices, runway_analysis: analysis }) {
-  $("airport-name").textContent = `${airport.city} ${airport.icao}`;
+  $("airport-name").replaceChildren(el("span", { text: airport.icao }), " ", airport.city);
+  $("airport-name").classList.toggle("long", airport.city.length > 10);
+  $("headline").textContent = headline(metar, analysis);
   const variation = airport.magnetic_variation;
   $("airport-meta").textContent = [
     airport.name, `elevation ${feet(airport.elevation_ft)}`,
@@ -124,17 +107,13 @@ function renderConditions({ metar, raw }) {
 
 function renderForecast({ taf, raw }) {
   $("raw-taf").textContent = raw.taf ? raw.taf.replace(/ (?=(BECMG|FM\d{6}|PROB\d\d|(?<!PROB\d\d )TEMPO)\b)/g, "\n  ") : "No current TAF";
-  const names = { BASE: "Initial", BECMG: "Becoming", TEMPO: "Temporarily", FM: "From", PROB: "Probability", "PROB TEMPO": "Probability" };
   const rows = (taf?.periods ?? []).map((period) => {
-    const chance = period.probability_pct ? ` ${period.probability_pct}%` : "";
-    const times = [period.valid_from, period.valid_to].filter(Boolean).map(dayTime).join(" to ");
-    const sky = period.clouds.length || period.sky_clear ? skyText(period) : "";
-    const weather = [...period.weather.map((w) => w.description), sky].filter(Boolean).join("; ");
+    const { name, times, weather } = periodText(period);
     return el("tr", {},
-      el("td", {}, el("strong", { text: `${names[period.change] ?? period.change}${chance}` }), el("br"), times),
+      el("td", {}, el("strong", { text: name }), el("br"), times),
       el("td", { text: windText(period.wind) }),
       el("td", { text: visibilityText(period.visibility) }),
-      el("td", { text: weather || "–" }));
+      el("td", { text: weather }));
   });
   if (!rows.length) rows.push(el("tr", {}, el("td", { colSpan: 4, text: "No forecast periods available." })));
   $("taf-table").tBodies[0].replaceChildren(...rows);
@@ -185,10 +164,13 @@ function renderRunways() {
     }
     const head = runway.headwind_kt;
     const over = runway.max_crosswind_kt > aircraft.crosswind_limit_kt;
-    const cross = el("td", {
+    const cross = el("td", {}, el("span", {
       text: runway.crosswind_kt == null ? "–"
         : `${runway.crosswind_kt} kt${runway.crosswind_from ? ` ${runway.crosswind_from}` : ""}${over ? " (over limit)" : ""}`,
-    });
+    }));
+    if (runway.max_crosswind_kt != null) {
+      cross.append(meter(runway.max_crosswind_kt / aircraft.crosswind_limit_kt, `wind${over ? " over" : ""}`));
+    }
     if (over) cross.dataset.tone = "bad";
     const row = el("tr", {}, first,
       el("td", { text: head == null ? "–" : `${Math.abs(head)} kt ${head < 0 ? "tail" : "head"}` }),
@@ -198,7 +180,14 @@ function renderRunways() {
     row.setAttribute("aria-selected", runway === selected);
     return row;
   }));
-  drawWindChart(analysis.runways);
+}
+
+function meter(share, kind = "") {
+  const fill = el("i");
+  fill.style.width = `${Math.min(100, share * 100)}%`;
+  const bar = el("span", { className: `bar ${kind}` }, fill);
+  bar.setAttribute("aria-hidden", "true");
+  return bar;
 }
 
 function renderAtmosphere({ atmosphere }) {
@@ -275,16 +264,38 @@ async function loadOverview() {
   }
 }
 
+/** Coastline and a 5 degree grid, drawn locally so the map needs no tile service. */
+async function drawBaseMap(map) {
+  map.attributionControl.addAttribution("Coastline: Natural Earth");
+  map.createPane("base").style.zIndex = 200;
+  const style = { pane: "base", interactive: false };
+  for (let lat = 0; lat <= 40; lat += 5) L.polyline([[lat, 48], [lat, 112]], { ...style, className: "map-grid" }).addTo(map);
+  for (let lon = 50; lon <= 110; lon += 5) L.polyline([[-6, lon], [44, lon]], { ...style, className: "map-grid" }).addTo(map);
+  try {
+    L.geoJSON(await api("land.json"), { ...style, style: { className: "map-land" } }).addTo(map).bringToBack();
+  } catch (error) {
+    console.warn("Coastline unavailable:", error.message);
+  }
+}
+
 function buildMap() {
   if (!window.L) {
     $("map").classList.add("offline");
     $("map").textContent = "The map could not be loaded.";
     return;
   }
-  const map = L.map("map", { scrollWheelZoom: false });
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 14, attribution: "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors",
-  }).addTo(map);
+  const map = L.map("map", {
+    scrollWheelZoom: false, minZoom: 4, maxZoom: 8, zoomSnap: 0.25,
+    maxBounds: [[-5, 49], [43, 111]], maxBoundsViscosity: 1,
+  });
+  drawBaseMap(map);
+  for (const airport of state.airports) {
+    const left = airport.icao === "VABB" || airport.icao === "VOCI";
+    L.marker([airport.latitude, airport.longitude], {
+      interactive: false, keyboard: false,
+      icon: L.divIcon({ className: "map-code", html: airport.icao, iconSize: [36, 12], iconAnchor: left ? [48, 6] : [-12, 6] }),
+    }).addTo(map);
+  }
   const markers = Object.fromEntries(state.airports.map((airport) => {
     const marker = L.circleMarker([airport.latitude, airport.longitude], { weight: 2, fillOpacity: 1 })
       .addTo(map).bindTooltip("").on("click", () => selectAirport(airport.icao));
@@ -320,13 +331,13 @@ function hoverCard(airport, station) {
 
 function updateMarkers() {
   if (!network) return;
-  const style = getComputedStyle(document.documentElement);
+  const style = getComputedStyle($("map"));
   const color = (name) => style.getPropertyValue(`--${name}`).trim();
   for (const airport of state.airports) {
     const station = state.stations[airport.icao];
     const selected = airport.icao === $("airport-select").value;
     const marker = network.markers[airport.icao];
-    marker.setStyle({ radius: selected ? 10 : 7, color: selected ? color("ink") : color("surface"), fillColor: color(CATEGORY_TONE[station?.flight_category] ?? "unknown") });
+    marker.setStyle({ radius: selected ? 10 : 7, color: selected ? color("ink") : color("field-deep"), fillColor: color(CATEGORY_TONE[station?.flight_category] ?? "unknown") });
     marker.setRadius(selected ? 10 : 7);
     marker.setTooltipContent(hoverCard(airport, station));
   }
@@ -359,13 +370,13 @@ function drawRoute({ fit = false } = {}) {
   const destination = findAirport(fields.destination.value);
   const alternate = findAirport(state.plan?.alternate ?? fields.alternate.value);
   const valid = departure && destination && departure !== destination;
-  $("route-summary").textContent = !valid ? "Enter departure and destination in the fuel planner to draw a route."
+  $("route-summary").textContent = !valid ? "Enter departure and destination to draw a route."
     : `${departure.icao} to ${destination.icao}${alternate && alternate !== destination ? `, alternate ${alternate.icao} (dashed)` : ""}`;
   if (!network) return;
   network.route?.remove();
   network.route = null;
   if (!valid) return;
-  const color = getComputedStyle(document.documentElement).getPropertyValue("--series-1").trim();
+  const color = getComputedStyle($("map")).getPropertyValue("--ink").trim();
   const path = greatCircle(departure, destination);
   const layers = [L.polyline(path, { color, weight: 3, interactive: false })];
   if (alternate && alternate !== destination) {
@@ -389,34 +400,39 @@ function parseAltitude(text) {
 }
 
 function renderPlan(plan) {
-  const hours = Math.floor(plan.ete_minutes / 60);
-  const minutes = String(plan.ete_minutes % 60).padStart(2, "0");
   const { block, ...fuel } = plan.fuel_kg;
   $("plan-verdict").textContent = plan.feasible ? "Within the aircraft's planning limits" : plan.problems.join(". ");
   $("plan-verdict").dataset.tone = plan.feasible ? "good" : "bad";
   $("plan-facts").replaceChildren(
     fact("Route", `${plan.departure} to ${plan.destination}`, `Initial track ${degrees(plan.initial_track_true)} true`),
     fact("Distance", `${number(plan.distance_nm)} NM`, "Great circle"),
-    fact("Time enroute", `${hours} h ${minutes} min`),
+    fact("Time enroute", durationText(plan.ete_minutes)),
     fact("Alternate", plan.alternate, `${number(plan.alternate_distance_nm)} NM${plan.alternate_auto_selected ? ", nearest with a suitable runway; weather not checked" : ""}`),
     fact("Take-off weight", `${number(plan.weights_kg.takeoff)} kg`, `Maximum ${number(plan.weights_kg.max_takeoff)} kg`),
     fact("Landing weight", `${number(plan.weights_kg.landing)} kg`, `Maximum ${number(plan.weights_kg.max_landing)} kg`),
   );
   const details = { contingency: " (5%)", final_reserve: ` (${plan.reserve_minutes} min)` };
   $("fuel-table").tBodies[0].replaceChildren(...Object.keys(FUEL_LABELS).map((key) =>
-    el("tr", {}, el("td", { text: FUEL_LABELS[key] + (details[key] ?? "") }), el("td", { text: number(fuel[key]) }))));
+    el("tr", {}, el("td", { text: FUEL_LABELS[key] + (details[key] ?? "") }), el("td", {}, meter(fuel[key] / block)), el("td", { text: number(fuel[key]) }))));
   $("fuel-table").tFoot.replaceChildren(el("tr", {},
-    el("th", { scope: "row", text: `Total block fuel (${number(plan.block_fuel_litres)} litres)` }), el("td", { text: number(block) })));
+    el("th", { scope: "row", colSpan: 2, text: "Total block fuel" }, el("small", { className: "muted", text: ` ${number(plan.block_fuel_litres)} litres` })), el("td", { text: number(block) })));
   $("plan-notes").replaceChildren(...plan.notes.map((text) => el("li", { text: `${text}.` })));
   $("plan-result").hidden = false;
-  drawFuelChart(plan.fuel_kg);
   drawRoute({ fit: true });
 }
 
 async function submitPlan(event) {
   event.preventDefault();
+  await calculatePlan();
+}
+
+function findAlternates() {
+  $("alternates-form").requestSubmit();
+}
+
+async function calculatePlan() {
   const form = $("planner");
-  const button = form.querySelector("button");
+  const button = form.querySelector("button[type=submit]");
   $("planner-error").hidden = true;
   button.disabled = true;
   try {
@@ -447,6 +463,50 @@ async function submitPlan(event) {
   }
 }
 
+async function exportBrief() {
+  const button = $("export-brief");
+  button.disabled = true;
+  button.textContent = "Preparing brief";
+  try {
+    if (!state.plan) await calculatePlan();
+    const plan = state.plan;
+    if (!plan) {
+      $("planner-error").scrollIntoView({ block: "center" });
+      return;
+    }
+    $("planner-error").hidden = true;
+    const query = $("sample-toggle").checked ? "?sample=true" : "";
+    const [departure, destination, alternate] = await Promise.all(
+      [plan.departure, plan.destination, plan.alternate].map((icao) => api(`/api/weather/${icao}${query}`)),
+    );
+    if (state.plan !== plan) throw new Error("The plan changed while the brief was being prepared. Export it again");
+    const aircraft = state.aircraft.find((item) => item.id === plan.aircraft);
+    const context = { plan, aircraft, stations: { departure, destination, alternate }, now: new Date() };
+    renderBrief($("brief"), { ...context, alerts: dispatchAlerts(context) });
+    printBrief(plan, context.now);
+  } catch (error) {
+    $("planner-error").textContent = `Could not prepare the brief: ${error.message}.`;
+    $("planner-error").hidden = false;
+    $("planner-error").scrollIntoView({ block: "center" });
+  } finally {
+    button.disabled = false;
+    button.textContent = "Export Dispatch Brief";
+  }
+}
+
+/** Browsers use the page title as the suggested PDF file name. */
+function printBrief(plan, now) {
+  const title = document.title;
+  const stamp = now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+  document.title = `AeroBrief ${plan.departure}-${plan.destination} ${stamp}Z`;
+  document.body.classList.add("printing-brief");
+  addEventListener("afterprint", () => {
+    document.title = title;
+    document.body.classList.remove("printing-brief");
+  }, { once: true });
+  window.print();
+}
+
 function clearPlan() {
   state.plan = null;
   $("plan-result").hidden = true;
@@ -468,7 +528,7 @@ function alternateRow(item) {
   if (item.status === "suitable") result.append(el("small", { text: `Weather margin ${item.weather_margin_pct}%` }));
   for (const text of [...item.reasons, ...item.cautions]) result.append(el("small", { text }));
   if (item.status === "suitable") {
-    const use = el("button", { type: "button", className: "button", text: "Use" });
+    const use = el("button", { type: "button", className: "button small", text: "Use" });
     use.setAttribute("aria-label", `Use ${item.icao} as the alternate`);
     use.addEventListener("click", () => {
       const fields = $("planner").elements;
@@ -557,11 +617,7 @@ function toggleTheme() {
   try { localStorage.setItem("aerobrief-theme", theme); } catch { /* storage may be blocked */ }
   showTheme();
   updateMarkers();
-  if (state.briefing) {
-    drawWindChart(state.briefing.runway_analysis.runways);
-    drawTafCharts(state.timeline);
-  }
-  if (state.plan) drawFuelChart(state.plan.fuel_kg);
+  if (state.briefing) drawTafCharts(state.timeline);
   drawRoute();
 }
 
@@ -595,8 +651,8 @@ async function start() {
 
   $("airport-select").addEventListener("change", loadBriefing);
   $("sample-toggle").addEventListener("change", () => {
-    clearAlternates();
     refresh();
+    findAlternates();
   });
   $("map-reset").addEventListener("click", showAllAirports);
   $("alternates-form").addEventListener("submit", submitAlternates);
@@ -608,14 +664,20 @@ async function start() {
   });
   $("refresh").addEventListener("click", refresh);
   $("planner").addEventListener("submit", submitPlan);
+  $("export-brief").addEventListener("click", exportBrief);
+  $("export-brief").disabled = false;
   $("aircraft-select").addEventListener("change", () => {
     applyAircraftDefaults();
+    calculatePlan();
+    findAlternates();
     if (!state.briefing) return;
     renderRunways();
     renderAtmosphere(state.briefing);
   });
   setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
   refresh();
+  calculatePlan();
+  findAlternates();
 }
 
 start();

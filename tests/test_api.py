@@ -2,6 +2,7 @@ import asyncio
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend import main
@@ -157,6 +158,40 @@ def test_alternates_options(client, upstream):
 ])
 def test_alternates_rejections(client, changes, status):
     assert alternates(client, **changes).status_code == status
+
+
+def test_slow_response_hits_overall_deadline(client, monkeypatch):
+    async def stall(request):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(main, "UPSTREAM_DEADLINE_SECONDS", 0.05)
+    main.app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(stall))
+    assert client.get("/api/weather/VIDP").json()["source"] == "sample"
+
+
+def test_cors_is_closed_by_default(client):
+    response = client.get("/api/health", headers={"Origin": "https://other.example"})
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_cors_allows_only_listed_origins():
+    origins = main.parse_origins(" https://a.example/ , ,https://b.example")
+    assert origins == ["https://a.example", "https://b.example"] and main.parse_origins("") == []
+    application = FastAPI()
+    main.configure_cors(application, origins)
+    preflight = {"Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"}
+    with TestClient(application) as cors_client:
+        allowed = cors_client.options("/", headers={"Origin": "https://a.example", **preflight})
+        refused = cors_client.options("/", headers={"Origin": "https://c.example", **preflight})
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == "https://a.example"
+    assert "access-control-allow-origin" not in refused.headers
+
+
+def test_frontend_files_are_revalidated(client):
+    page = client.get("/")
+    assert page.headers["cache-control"] == "no-cache"
+    assert client.get("/", headers={"If-None-Match": page.headers["etag"]}).status_code == 304
 
 
 def test_docs_and_health(client):

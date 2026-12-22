@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -9,6 +10,7 @@ from typing import Annotated, Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Path, Query
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -23,6 +25,8 @@ ROOT = FilePath(__file__).resolve().parent
 API_BASE = "https://aviationweather.gov/api/data"
 LIVE_TTL = 300
 FALLBACK_TTL = 30
+UPSTREAM_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
+UPSTREAM_DEADLINE_SECONDS = 12.0
 
 logger = logging.getLogger("aerobrief")
 cache = TTLCache()
@@ -37,6 +41,33 @@ AIRPORT_INDEX = {
 Icao = Annotated[
     str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{4}$")
 ]
+
+
+def parse_origins(value: str) -> list[str]:
+    """Read a comma-separated list of origins, such as "https://a.example,https://b.example"."""
+    return [origin.strip().rstrip("/") for origin in value.split(",") if origin.strip()]
+
+
+def configure_cors(application: FastAPI, origins: list[str]) -> None:
+    """The bundled frontend is same-origin, so other origins get access only when listed."""
+    if origins:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Content-Type"],
+            allow_credentials=False,
+            max_age=600,
+        )
+
+
+class FrontendFiles(StaticFiles):
+    """Make browsers revalidate, so a new release never mixes with cached files from the old one."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 class UpstreamError(Exception):
@@ -65,7 +96,11 @@ class AlternatesRequest(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        timeout=UPSTREAM_TIMEOUT,
+        limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+        follow_redirects=True,
+    ) as client:
         app.state.http = client
         yield
 
@@ -73,9 +108,10 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="AeroBrief",
     description="Live flight dispatch, METAR/TAF decoding and approach minima. Not for operational use.",
-    version="2.0.0",
+    version="3.0.0",
     lifespan=lifespan,
 )
+configure_cors(app, parse_origins(os.getenv("ALLOWED_ORIGINS", "")))
 
 
 def find_airport(icao: str) -> dict:
@@ -88,11 +124,12 @@ def find_airport(icao: str) -> dict:
 async def fetch_reports(product: Literal["metar", "taf"], stations: list[str]) -> dict[str, str]:
     """Fetch raw reports keyed by station. Stations with no current report are omitted."""
     try:
-        response = await app.state.http.get(
-            f"{API_BASE}/{product}", params={"ids": ",".join(stations), "format": "raw"}
-        )
+        async with asyncio.timeout(UPSTREAM_DEADLINE_SECONDS):
+            response = await app.state.http.get(
+                f"{API_BASE}/{product}", params={"ids": ",".join(stations), "format": "raw"}
+            )
         response.raise_for_status()
-    except httpx.HTTPError as error:
+    except (httpx.HTTPError, TimeoutError) as error:
         raise UpstreamError(f"{product} request failed: {type(error).__name__}") from error
     if response.status_code == 204 or not response.text.strip():
         return {}
@@ -295,4 +332,4 @@ async def route_alternates(request: AlternatesRequest) -> dict:
     }
 
 
-app.mount("/", StaticFiles(directory=ROOT.parent / "frontend", html=True), name="frontend")
+app.mount("/", FrontendFiles(directory=ROOT.parent / "frontend", html=True), name="frontend")

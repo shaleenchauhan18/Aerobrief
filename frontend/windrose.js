@@ -22,20 +22,20 @@ export class WindRose {
     this.readout.className = "rose-readout";
     this.angles = { runway: 0, wind: 0 };
     this.drawCompass();
-    this.runway = this.drawRunway();
     this.wind = this.drawWind();
+    this.runway = this.drawRunway();
     container.replaceChildren(this.svg, this.readout);
   }
 
   drawCompass() {
-    this.svg.append(shape("circle", { cx: 200, cy: 200, r: 190, class: "rose-ring" }));
+    this.svg.append(shape("circle", { cx: 200, cy: 200, r: 160, class: "rose-disc" }));
     for (let bearing = 0; bearing < 360; bearing += 10) {
       const major = bearing % 30 === 0;
-      const [x1, y1] = point(bearing, 190);
-      const [x2, y2] = point(bearing, major ? 178 : 184);
-      this.svg.append(shape("line", { x1, y1, x2, y2, class: "rose-tick" }));
+      const [x1, y1] = point(bearing, 168);
+      const [x2, y2] = point(bearing, major ? 156 : 162);
+      this.svg.append(shape("line", { x1, y1, x2, y2, class: `rose-tick ${major ? "major" : ""}` }));
       if (!major) continue;
-      const [x, y] = point(bearing, 164);
+      const [x, y] = point(bearing, 185);
       const cardinal = { 0: "N", 90: "E", 180: "S", 270: "W" }[bearing];
       this.svg.append(shape("text", {
         x, y, class: `rose-label ${cardinal ? "rose-cardinal" : ""}`,
@@ -45,22 +45,40 @@ export class WindRose {
 
   drawRunway() {
     const group = shape("g", { class: "rose-turn" });
-    const near = shape("text", { x: 200, y: 302, class: "rose-paint" });
-    const far = shape("text", { x: 200, y: 98, class: "rose-paint", transform: "rotate(180 200 93.5)" });
+    const end = (transform) => {
+      const half = shape("g", transform ? { transform } : {});
+      for (const x of [181, 187, 193, 207, 213, 219]) {
+        half.append(shape("line", { x1: x, y1: 332, x2: x, y2: 312, class: "rose-mark" }));
+      }
+      for (const x of [186, 214]) half.append(shape("line", { x1: x, y1: 272, x2: x, y2: 254, class: "rose-mark", "stroke-width": 6 }));
+      const label = shape("text", { x: 200, y: 302, class: "rose-paint" });
+      half.append(label);
+      group.append(half);
+      return label;
+    };
     group.append(
-      shape("rect", { x: 182, y: 82, width: 36, height: 236, class: "rose-strip" }),
-      shape("line", { x1: 200, y1: 116, x2: 200, y2: 284, class: "rose-centre" }),
-      near, far,
+      shape("rect", { x: 172, y: 60, width: 56, height: 280, class: "rose-strip" }),
+      shape("path", { d: "M176 62V338M224 62V338", class: "rose-edge" }),
+      shape("line", { x1: 200, y1: 124, x2: 200, y2: 280, class: "rose-centre" }),
     );
+    const near = end();
+    const far = end("rotate(180 200 200)");
     this.svg.append(group);
     return { group, near, far };
   }
 
+  /** Streams cross the disc in the direction the wind blows; the pointer marks where it comes from. */
   drawWind() {
     const group = shape("g", { class: "rose-turn" });
-    const flow = shape("g", { class: "rose-flow" });
-    flow.append(shape("path", { d: "M200 58V136M186 118L200 138L214 118", class: "rose-wind" }));
-    group.append(flow);
+    for (const offset of [-120, -80, -40, 0, 40, 80, 120]) {
+      const reach = Math.sqrt(150 ** 2 - offset ** 2);
+      const stream = shape("line", {
+        x1: CENTRE + offset, y1: CENTRE - reach, x2: CENTRE + offset, y2: CENTRE + reach, class: "rose-stream",
+      });
+      stream.style.animationDelay = `${-Math.abs(offset * 7) % 1700}ms`;
+      group.append(stream);
+    }
+    group.append(shape("path", { d: "M186 26H214L200 56Z", class: "rose-pointer" }));
     this.svg.append(group);
     return group;
   }
@@ -102,42 +120,28 @@ export class WindRose {
     const peak = runway.max_crosswind_kt;
     const load = peak == null ? 0 : peak / limit;
     const tone = peak == null ? "unknown" : load > 1 ? "bad" : load > 0.75 ? "warn" : "good";
-    const verdict = peak == null ? "Wind not reported"
-      : `${load > 1 ? "Above" : load > 0.75 ? "Close to" : "Within"} demonstrated limit`;
-    const rows = [
-      [`Runway ${runway.runway}`, `${degrees(runway.heading_magnetic)} magnetic`],
-      ["Wind (magnetic)", windText],
-      [tail ? "Tailwind" : "Headwind", known ? `${Math.abs(runway.headwind_kt)} kt` : "–"],
-      ["Crosswind", known
-        ? `${runway.crosswind_kt} kt${runway.crosswind_from ? ` from the ${runway.crosswind_from}` : ""}`
-        : wind ? `Up to ${peak} kt` : "–"],
-    ];
-    this.readout.className = "rose-readout facts";
-    this.readout.replaceChildren(...rows.map(([term, value]) => {
+    const verdict = peak == null ? aircraft.name
+      : `${aircraft.name}, ${load > 1 ? "exceeded" : load > 0.75 ? "close to limit" : "within limit"}`;
+    const item = (term, value, detail) => {
       const row = document.createElement("div");
       const dt = document.createElement("dt");
       const dd = document.createElement("dd");
+      const small = document.createElement("small");
       dt.textContent = term;
       dd.textContent = value;
+      small.textContent = detail;
+      dd.append(small);
       row.append(dt, dd);
       return row;
-    }));
-
-    const row = document.createElement("div");
-    const dt = document.createElement("dt");
-    const dd = document.createElement("dd");
-    const gauge = document.createElement("div");
-    const fill = document.createElement("i");
-    const detail = document.createElement("small");
-    dt.textContent = `${aircraft.name} crosswind`;
-    dd.dataset.tone = tone;
-    dd.textContent = verdict;
-    gauge.className = "gauge";
-    fill.style.width = `${Math.min(100, load * 100)}%`;
-    gauge.append(fill);
-    detail.textContent = `${peak ?? "–"} of ${limit} kt${wind?.gust_kt ? ", including gusts" : ""}`;
-    dd.append(gauge, detail);
-    row.append(dt, dd);
-    this.readout.append(row);
+    };
+    const margin = item("Crosswind limit", `${limit} kt`, verdict);
+    margin.querySelector("dd").dataset.tone = tone;
+    this.readout.replaceChildren(
+      item(tail ? "Tailwind" : "Headwind", known ? `${Math.abs(runway.headwind_kt)} kt` : "–",
+        `Runway ${runway.runway}, ${degrees(runway.heading_magnetic)} magnetic`),
+      item("Crosswind", known ? `${runway.crosswind_kt} kt` : wind ? `Up to ${peak} kt` : "–",
+        known && runway.crosswind_from ? `From the ${runway.crosswind_from}${wind.gust_kt ? `, ${peak} kt in gusts` : ""}` : windText),
+      margin,
+    );
   }
 }

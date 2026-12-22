@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { dispatchAlerts } from "../frontend/brief.js";
 import { buildTafTimeline } from "../frontend/charts.js";
 import { topOfDescent, trueAirspeed, windCorrection } from "../frontend/e6b.js";
 
@@ -98,4 +99,48 @@ test("wind correction angle", () => {
   near(windCorrection({ course: 90, tas: 100, windDirection: 90, windSpeed: 20 }).groundSpeed, 80, 1e-9);
   assert.throws(() => windCorrection({ course: 0, tas: 50, windDirection: 90, windSpeed: 60 }));
   assert.throws(() => windCorrection({ course: 0, tas: 50, windDirection: 0, windSpeed: 60 }));
+});
+
+const station = (icao, { metar = {}, runway = {}, ...changes } = {}) => ({
+  airport: { icao, elevation_ft: 100 }, source: "live",
+  metar: metar && {
+    observed_at: at(6), flight_category: "VFR", ils_status: "CAT I", visibility: { meters: 10000 },
+    ceiling_ft_agl: null, weather: [], clouds: [], ...metar,
+  },
+  taf: taf([group("BASE", 6, 36, visibility(9999))]),
+  atmosphere: {
+    density_altitude_ft: 500, carburettor_icing: { level: "LOW" },
+    fog: { level: "LOW", detail: "" }, icing: { level: "LOW", detail: "" },
+  },
+  runway_analysis: { runways: [{ runway: "27", best: true, max_crosswind_kt: 5, below_ils_capability: false, ils: "CAT I", ...runway }] },
+  ...changes,
+});
+const alertsFor = (destination, plan = { problems: [] }) => dispatchAlerts({
+  plan, aircraft: { crosswind_limit_kt: 20, piston: false }, now: new Date(ms(7)),
+  stations: { departure: station("VIDP"), destination, alternate: station("VAPO") },
+});
+
+test("a clear briefing has no alerts", () => assert.deepEqual(alertsFor(station("VABB")), []));
+
+test("alerts name the station and put warnings first", () => {
+  const alerts = alertsFor(station("VABB", {
+    metar: { flight_category: "LIFR", ils_status: "CAT III", weather: [{ descriptor: "TS", recent: false, description: "Thunderstorm with rain" }] },
+    runway: { max_crosswind_kt: 16, below_ils_capability: true },
+    taf: taf([group("BASE", 6, 36, visibility(400))]),
+  }), { problems: ["Payload exceeds the maximum"] });
+  assert.deepEqual(alerts.map((a) => [a.level, a.scope]), [
+    ["warning", "Flight"], ["warning", "VABB"], ["warning", "VABB"], ["warning", "VABB"], ["caution", "VABB"],
+  ]);
+  assert.match(alerts[1].text, /CAT III, beyond runway 27/);
+  assert.match(alerts[3].text, /Forecast below CAT I minima/);
+  assert.match(alerts[4].text, /close to the 20 kt limit/);
+});
+
+test("crosswind limit, missing weather and sample data raise warnings", () => {
+  assert.match(alertsFor(station("VABB", { runway: { max_crosswind_kt: 21 } }))[0].text, /exceeds the 20 kt limit/);
+  assert.deepEqual(alertsFor(station("VABB", { runway: { max_crosswind_kt: 15 } })), []);
+  const missing = alertsFor(station("VABB", { metar: null, atmosphere: null, taf: null }));
+  assert.deepEqual(missing.map((a) => a.level), ["warning", "caution"]);
+  assert.match(alertsFor(station("VABB", { source: "sample" }))[0].text, /sample weather/);
+  assert.match(alertsFor(station("VABB", { metar: { observed_at: at(5) } }))[0].text, /120 minutes old/);
 });

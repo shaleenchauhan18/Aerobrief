@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live flight dispatch, METAR/TAF decoder and approach minima for Indian airports.">
   <title>AeroBrief: Live Flight Dispatch</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23143250'/%3E%3Cpath d='M16 5l4 22-4-4-4 4z' fill='white'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230f3d2e'/%3E%3Cpath d='M16 5l4 22-4-4-4 4z' fill='white'/%3E%3C/svg%3E">
   <script>
     (() => {
       let saved = null;
@@ -14,6 +14,8 @@
       document.documentElement.dataset.theme = saved || (dark ? "dark" : "light");
     })();
   </script>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&family=B612+Mono&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
   <link rel="stylesheet" href="style.css">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
@@ -21,151 +23,147 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <header class="masthead">
-    <div>
-      <p class="brand">AeroBrief</p>
-      <p class="tagline">Live Flight Dispatch, METAR/TAF Decoder &amp; Approach Minima Engine</p>
-    </div>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="#top" aria-label="AeroBrief, back to top">
+      <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M9 26 12 2h4l3 24z"/><path class="brand-line" d="M14 5v3m0 3v4m0 3v5"/></svg>AeroBrief
+    </a>
+    <nav aria-label="Sections">
+      <a href="#route">Route</a><a href="#forecast">Forecast</a><a href="#runways">Runways</a><a href="#alternates">Alternates</a>
+    </nav>
     <div class="controls">
-      <label class="field inline" for="airport-select">Airport
-        <select id="airport-select"></select>
-      </label>
-      <label class="check"><input type="checkbox" id="sample-toggle"> Sample data</label>
-      <button type="button" id="refresh" class="button">Refresh</button>
-      <button type="button" id="theme-toggle" class="button" aria-pressed="false">Dark</button>
+      <label class="check"><input type="checkbox" id="sample-toggle">Sample data</label>
+      <button type="button" id="refresh" class="button ghost">Refresh</button>
+      <button type="button" id="theme-toggle" class="button ghost">Dark</button>
+      <button type="button" id="export-brief" class="button accent" disabled>Export Dispatch Brief</button>
     </div>
   </header>
 
   <main id="main">
-    <section class="summary" aria-live="polite">
-      <div class="summary-title">
-        <h1 id="airport-name">Loading weather</h1>
-        <p id="airport-meta" class="muted"></p>
+    <section class="hero" id="top">
+      <div class="hero-main">
+        <div class="hero-copy" aria-live="polite">
+          <label class="airport-picker" for="airport-select">Airport
+            <select id="airport-select"></select>
+          </label>
+          <h1 id="airport-name">Loading weather</h1>
+          <p id="headline" class="headline"></p>
+          <dl class="plates">
+            <div><dt>Flight category</dt><dd id="flight-category">–</dd></div>
+            <div><dt>ILS status</dt><dd id="ils-status">–</dd></div>
+            <div><dt>Best runway</dt><dd id="best-runway">–</dd></div>
+            <div><dt>Weather data</dt><dd id="source">–</dd></div>
+          </dl>
+          <p id="airport-meta" class="hero-meta"></p>
+          <ul id="notices" class="notices" hidden></ul>
+        </div>
+        <div id="windrose"></div>
       </div>
-      <dl class="verdicts">
-        <div><dt>Flight category</dt><dd id="flight-category">–</dd></div>
-        <div><dt>ILS status</dt><dd id="ils-status">–</dd></div>
-        <div><dt>Best runway</dt><dd id="best-runway">–</dd></div>
-        <div><dt>Data</dt><dd id="source">–</dd></div>
-      </dl>
-      <ul id="notices" class="notices" hidden></ul>
+      <dl id="conditions" class="strip"></dl>
+      <pre id="raw-metar" class="raw">–</pre>
     </section>
 
-    <section class="panel route-panel">
-      <div class="panel-head">
-        <h2>Route map</h2>
-        <p id="route-summary" class="muted"></p>
-        <button type="button" id="map-reset" class="button">Show all airports</button>
+    <section class="route" id="route">
+      <div class="route-form">
+        <h2>Plan the flight</h2>
+        <form id="planner" novalidate>
+          <label class="field wide" for="aircraft-select">Aircraft<select id="aircraft-select"></select></label>
+          <label class="field">Departure<input name="departure" class="code" list="icao-list" maxlength="4" autocomplete="off" required></label>
+          <label class="field">Destination<input name="destination" class="code" list="icao-list" maxlength="4" autocomplete="off" required></label>
+          <label class="field">Alternate<input name="alternate" class="code" list="icao-list" maxlength="4" autocomplete="off" placeholder="Nearest"></label>
+          <label class="field">Cruise (FL or ft)<input name="altitude" autocomplete="off" required></label>
+          <label class="field wide">Payload (kg)<input name="payload" type="number" min="0" step="10" required></label>
+          <button class="button solid wide" type="submit">Calculate fuel</button>
+          <datalist id="icao-list"></datalist>
+        </form>
+        <p id="planner-error" class="error" role="alert" hidden></p>
       </div>
-      <div id="map" role="region" aria-label="Route map with airports coloured by flight category"></div>
-      <ul class="legend" aria-label="Flight category key">
-        <li><i data-category="VFR"></i>VFR</li><li><i data-category="MVFR"></i>MVFR</li>
-        <li><i data-category="IFR"></i>IFR</li><li><i data-category="LIFR"></i>LIFR</li>
-        <li><i></i>No report</li>
-      </ul>
+      <div class="route-map">
+        <div id="map" role="region" aria-label="Route map with airports coloured by flight category"></div>
+        <div class="map-bar">
+          <p id="route-summary"></p>
+          <ul class="legend" aria-label="Flight category key">
+            <li><i data-category="VFR"></i>VFR</li><li><i data-category="MVFR"></i>MVFR</li>
+            <li><i data-category="IFR"></i>IFR</li><li><i data-category="LIFR"></i>LIFR</li>
+            <li><i></i>No report</li>
+          </ul>
+          <button type="button" id="map-reset" class="link-button">Show all airports</button>
+        </div>
+      </div>
     </section>
 
-    <div class="columns">
-      <div class="column">
-        <section class="panel">
-          <h2>Current conditions</h2>
-          <dl id="conditions" class="facts"></dl>
-          <h3>Raw METAR</h3>
-          <pre id="raw-metar" class="raw">–</pre>
-        </section>
-
-        <section class="panel">
-          <h2>Forecast</h2>
-          <div class="scroll"><table id="taf-table">
-            <thead><tr><th scope="col">Period (UTC)</th><th scope="col">Wind</th><th scope="col">Visibility</th><th scope="col">Weather and cloud</th></tr></thead>
-            <tbody></tbody>
-          </table></div>
-          <div id="taf-trend">
-            <h3>Next 24 hours</h3>
-            <div class="chart" id="taf-visibility-chart-box"><canvas id="taf-visibility-chart" role="img" aria-label="Forecast visibility; values are in the table above"></canvas></div>
-            <div class="chart" id="taf-wind-chart-box"><canvas id="taf-wind-chart" role="img" aria-label="Forecast wind speed and gusts; values are in the table above"></canvas></div>
-            <ul id="taf-minima" class="minima"></ul>
-            <p class="footnote">Includes temporary conditions, and the worse value while a change is under way.</p>
-          </div>
-          <h3>Raw TAF</h3>
-          <pre id="raw-taf" class="raw">–</pre>
-        </section>
-
-        <section class="panel">
-          <h2>Fuel planner</h2>
-          <form id="planner" novalidate>
-            <label class="field">Departure<input name="departure" list="icao-list" maxlength="4" autocomplete="off" required></label>
-            <label class="field">Destination<input name="destination" list="icao-list" maxlength="4" autocomplete="off" required></label>
-            <label class="field">Alternate<input name="alternate" list="icao-list" maxlength="4" autocomplete="off" placeholder="Nearest"></label>
-            <label class="field">Cruise (FL or ft)<input name="altitude" autocomplete="off" required></label>
-            <label class="field">Payload (kg)<input name="payload" type="number" min="0" step="10" required></label>
-            <button class="button primary" type="submit">Calculate fuel</button>
-            <datalist id="icao-list"></datalist>
-          </form>
-          <p id="planner-error" class="error" role="alert" hidden></p>
-          <div id="plan-result" hidden>
-            <p id="plan-verdict" class="verdict"></p>
-            <dl id="plan-facts" class="facts"></dl>
-            <table id="fuel-table">
-              <thead><tr><th scope="col">Fuel</th><th scope="col">kg</th></tr></thead>
-              <tbody></tbody><tfoot></tfoot>
-            </table>
-            <div class="chart" id="fuel-chart-box"><canvas id="fuel-chart" role="img" aria-label="Fuel by purpose; values are in the table above"></canvas></div>
-            <ul id="plan-notes" class="footnote"></ul>
-          </div>
-        </section>
+    <section class="band plan" id="plan-result" hidden>
+      <div class="plan-route">
+        <h2>Flight plan</h2>
+        <p id="plan-verdict" class="verdict"></p>
+        <dl id="plan-facts" class="facts"></dl>
+        <ul id="plan-notes" class="footnote"></ul>
       </div>
+      <table id="fuel-table">
+        <thead><tr><th scope="col">Fuel</th><th scope="col"><span class="visually-hidden">Share of block fuel</span></th><th scope="col">kg</th></tr></thead>
+        <tbody></tbody><tfoot></tfoot>
+      </table>
+    </section>
 
-      <div class="column">
-        <section class="panel">
-          <div class="panel-head">
-            <h2>Runway wind</h2>
-            <label class="field inline" for="aircraft-select">Aircraft
-              <select id="aircraft-select"></select>
-            </label>
-          </div>
-          <div id="windrose"></div>
-          <p id="runway-basis" class="muted"></p>
-          <div class="scroll"><table id="runway-table">
-            <thead><tr><th scope="col">Runway</th><th scope="col">Head / tail</th><th scope="col">Crosswind</th><th scope="col">Length</th><th scope="col">ILS</th></tr></thead>
-            <tbody></tbody>
-          </table></div>
-          <p class="footnote">Select a runway to draw it. ILS categories marked * are unconfirmed; check AIP India.</p>
-          <div class="chart" id="wind-chart-box"><canvas id="wind-chart" role="img" aria-label="Headwind and crosswind by runway; values are in the table above"></canvas></div>
-        </section>
-
-        <section class="panel">
-          <h2>Atmosphere and risk</h2>
-          <dl id="atmosphere" class="facts"></dl>
-          <ul id="risks" class="risks"></ul>
-        </section>
-
-        <section class="panel">
-          <h2>Alternate finder</h2>
-          <form id="alternates-form" novalidate>
-            <label class="field">Destination<input name="destination" list="icao-list" maxlength="4" autocomplete="off" required></label>
-            <label class="field">Crosswind limit (kt)<input name="limit" type="number" min="1" max="60" step="1" required></label>
-            <button class="button primary" type="submit">Find alternates</button>
-          </form>
-          <p id="alternates-error" class="error" role="alert" hidden></p>
-          <div id="alternates-result" aria-live="polite" hidden>
-            <p id="alternates-summary" class="muted"></p>
-            <div class="scroll"><table id="alternates-table">
-              <thead><tr><th scope="col">Airport</th><th scope="col">Distance</th><th scope="col">Weather now</th><th scope="col">Runway</th><th scope="col">Result</th></tr></thead>
-              <tbody></tbody>
-            </table></div>
-            <p id="alternates-note" class="footnote"></p>
-          </div>
-        </section>
+    <section class="band" id="forecast">
+      <div class="band-head">
+        <h2>Forecast</h2>
+        <ul id="taf-minima" class="minima"></ul>
       </div>
-    </div>
+      <div id="taf-trend">
+        <div class="chart" id="taf-visibility-chart-box"><canvas id="taf-visibility-chart" role="img" aria-label="Forecast visibility; values are in the table below"></canvas></div>
+        <div class="chart" id="taf-wind-chart-box"><canvas id="taf-wind-chart" role="img" aria-label="Forecast wind speed and gusts; values are in the table below"></canvas></div>
+        <p class="footnote">Up to 24 hours ahead. Shading includes temporary conditions, and the worse value while a change is under way.</p>
+      </div>
+      <div class="scroll"><table id="taf-table">
+        <thead><tr><th scope="col">Period (UTC)</th><th scope="col">Wind</th><th scope="col">Visibility</th><th scope="col">Weather and cloud</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <pre id="raw-taf" class="raw">–</pre>
+    </section>
+
+    <section class="band split" id="runways">
+      <div>
+        <div class="band-head"><h2>Runways</h2><p id="runway-basis" class="muted"></p></div>
+        <div class="scroll"><table id="runway-table">
+          <thead><tr><th scope="col">Runway</th><th scope="col">Head / tail</th><th scope="col">Crosswind</th><th scope="col">Length</th><th scope="col">ILS</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <p class="footnote">Select a runway to show it on the compass. Bars show crosswind against the aircraft limit. ILS categories marked * are unconfirmed; check AIP India.</p>
+      </div>
+      <div>
+        <div class="band-head"><h2>Atmosphere and risk</h2></div>
+        <dl id="atmosphere" class="facts big"></dl>
+        <ul id="risks" class="risks"></ul>
+      </div>
+    </section>
+
+    <section class="band" id="alternates">
+      <div class="band-head">
+        <h2>Alternates</h2>
+        <form id="alternates-form" novalidate>
+          <label class="field">Destination<input name="destination" class="code" list="icao-list" maxlength="4" autocomplete="off" required></label>
+          <label class="field">Crosswind limit (kt)<input name="limit" type="number" min="1" max="60" step="1" required></label>
+          <button class="button solid" type="submit">Find alternates</button>
+        </form>
+      </div>
+      <p id="alternates-error" class="error" role="alert" hidden></p>
+      <div id="alternates-result" aria-live="polite" hidden>
+        <p id="alternates-summary" class="lead"></p>
+        <div class="scroll"><table id="alternates-table">
+          <thead><tr><th scope="col">Airport</th><th scope="col">Distance</th><th scope="col">Weather now</th><th scope="col">Runway</th><th scope="col">Result</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <p id="alternates-note" class="footnote"></p>
+      </div>
+    </section>
   </main>
 
   <footer>
-    <strong>Training and study use only. Not for operational flight planning.</strong>
-    Weather: AviationWeather.gov. Runways: OurAirports. Aircraft figures are typical planning values.
-    <a href="/docs">API documentation</a>
+    <p><strong>Training and study use only. Not for operational flight planning.</strong></p>
+    <p>Weather from AviationWeather.gov, runways from OurAirports. Aircraft figures are typical planning values. <a href="/docs">API documentation</a></p>
   </footer>
+  <article id="brief" aria-hidden="true"></article>
   <details id="e6b" class="drawer">
     <summary>E6B calculator</summary>
     <div class="drawer-body">

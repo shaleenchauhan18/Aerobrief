@@ -1,8 +1,122 @@
 # AeroBrief
 
-Live flight dispatch dashboard for 15 Indian airports: METAR/TAF decoding, runway wind analysis, atmospheric risk and fuel planning. For training and study only, not operational use.
+Live flight dispatch, METAR/TAF decoding and approach minima for 15 Indian airports, in one page.
 
-## Run
+> **Training and study use only.** AeroBrief is not approved for operational flight planning.
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/YOUR-USERNAME/aerobrief)
+
+![Delhi weather with the runway compass](docs/screenshots/dashboard.png)
+
+## The problem
+
+Before a flight, a dispatcher has to answer a few linked questions. Is the weather above minima? Which runway suits the wind, and is the crosswind within limits? How much fuel is needed, and where can the flight divert?
+
+The answers are spread across coded reports, runway charts, performance tables and hand calculations. Winter fog in north India makes this harder, because visibility can fall from haze to below CAT I within a few hours.
+
+AeroBrief brings those answers together, shows how each was reached, and exports them as a one or two page brief.
+
+## Features
+
+- **Weather:** live METAR and TAF, raw and decoded, with flight category and ILS status.
+- **Runway wind:** headwind and crosswind for every runway end, the best runway, and an SVG wind-rose.
+- **Atmosphere and risk:** pressure and density altitude, cloud base, radiation fog and icing.
+- **Route map:** great-circle route with airports coloured by flight category.
+- **Fuel planner:** Cessna 172S, Airbus A320 and Boeing 737-800, with alternate and reserve fuel.
+- **Alternate finder:** airports within 250 NM ranked by distance and weather margin.
+- **Forecast charts:** 24 hours of visibility and wind, shaded below IFR and CAT I minima.
+- **E6B drawer:** top of descent, true airspeed and wind correction angle.
+- **Dispatch brief:** printable PDF with the route, weather, runway wind, fuel and risk alerts.
+
+![Exported one-page dispatch brief](docs/screenshots/dispatch-brief.png)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        UI[app.js dashboard]
+        VIS[Wind-rose, map and charts]
+        E6B[E6B drawer]
+        BRIEF[Dispatch brief and print CSS]
+    end
+    subgraph Server[FastAPI server]
+        API[main.py routes]
+        CACHE[(TTL cache)]
+        PARSER[metar_parser.py]
+        CALC[calculations.py]
+        DATA[(Airports and sample weather)]
+    end
+    AWC[AviationWeather.gov]
+
+    UI --> VIS
+    UI --> E6B
+    UI --> BRIEF
+    UI -->|JSON over HTTP| API
+    API --> CACHE
+    CACHE -->|on a miss| AWC
+    API --> PARSER
+    API --> CALC
+    API --> DATA
+```
+
+The backend keeps weather for five minutes, and simultaneous requests for the same data share one upstream call. If AviationWeather.gov can't be reached, the app shows clearly labelled sample data and tries again after 30 seconds. The frontend is plain HTML, CSS and JavaScript with no build step, and the map is drawn from local coastline data rather than a tile service.
+
+### API
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/weather/{icao}` | Raw and decoded weather, runway winds and risks |
+| `GET /api/overview` | Current conditions at every airport |
+| `POST /api/flight-plan` | Distance, time, fuel and weights |
+| `POST /api/route/alternates` | Ranked alternates near a destination |
+| `GET /api/airports`, `GET /api/aircraft` | Reference data |
+| `GET /api/health` | Health check |
+
+Interactive documentation is served at `/docs`.
+
+## Formulas
+
+| Quantity | Formula |
+|---|---|
+| Headwind, crosswind | `V × cos(wind − runway)`, `V × sin(wind − runway)`, both true |
+| Pressure altitude (ft) | `elevation + (1013.25 − QNH) × 27` |
+| ISA temperature (°C) | `15 − 1.98 × PA / 1000` |
+| Density altitude (ft) | `PA + 118.8 × (OAT − ISA)` |
+| Cloud base (ft AGL) | `(T − Td) / 2.5 × 1000` |
+| Radiation fog risk | `T − Td ≤ 2 °C` and wind `≤ 6 kt` |
+| Distance (NM) | Haversine: `2R × asin(√(sin²(Δφ/2) + cos φ₁ × cos φ₂ × sin²(Δλ/2)))`, `R = 3440.065` |
+| Block fuel | `taxi + trip + 5% of trip + alternate + final reserve` |
+| Final reserve | 45 min holding for the Cessna, 30 min for the jets |
+| Alternate score | `50 × (1 − distance / 250) + 50 × smallest weather margin` |
+| Top of descent (NM) | `height to lose / (tan(angle) × 6076)` |
+| Wind correction angle | `asin(wind speed / TAS × sin(wind − course))` |
+
+True airspeed uses the compressible-flow equations with the ISA pressure at altitude, treating indicated airspeed as calibrated.
+
+### Weather thresholds
+
+| Flight category | Visibility | Ceiling |
+|---|---|---|
+| LIFR | below 1 SM | below 500 ft |
+| IFR | 1 to below 3 SM | 500 to below 1,000 ft |
+| MVFR | 3 to 5 SM | 1,000 to 3,000 ft |
+| VFR | above 5 SM | above 3,000 ft |
+
+| ILS status | RVR, or visibility if no RVR | Ceiling |
+|---|---|---|
+| CAT I | 800 m or more | 200 ft or more |
+| LVP Alert | 550 to 799 m | not used |
+| CAT II | 300 to 549 m | 100 to 199 ft |
+| CAT III | below 300 m | below 100 ft |
+
+In both tables the worse of the two values decides the result.
+
+## Run it locally
+
+You need Python 3.11 or later. AviationWeather.gov needs no API key.
+
+Windows (PowerShell):
 
 ```powershell
 python -m venv venv
@@ -10,9 +124,19 @@ python -m venv venv
 .\venv\Scripts\python -m uvicorn backend.main:app --port 8000
 ```
 
-Open http://localhost:8000. API documentation is at http://localhost:8000/docs.
+macOS or Linux:
 
-## Test
+```bash
+python3 -m venv venv
+venv/bin/python -m pip install -r backend/requirements.txt
+venv/bin/python -m uvicorn backend.main:app --port 8000
+```
+
+Open http://localhost:8000.
+
+To save a brief, choose **Export Dispatch Brief**, then **Save as PDF** in the print window. Turn off "Headers and footers" there for the cleanest result.
+
+### Tests
 
 ```powershell
 .\venv\Scripts\python -m pip install -r requirements-dev.txt
@@ -20,14 +144,35 @@ Open http://localhost:8000. API documentation is at http://localhost:8000/docs.
 node --test
 ```
 
-`node --test` covers the forecast timeline and E6B maths and needs Node.js 22 or later.
+The JavaScript tests need Node.js 22.7 or later.
 
-## Notes
+## Deploy to Render
 
-- Weather comes from AviationWeather.gov and is cached for five minutes. If it is unreachable, clearly labelled sample data is shown.
-- Wind components use true headings, matching METAR wind. The wind-rose shows both wind and runway as magnetic.
-- Goa Dabolim is `VOGO`; the former code `VAGO` is accepted as an alias.
-- In `airports.json`, `ils_verified: false` means the ILS category for that runway end has not been confirmed. Check AIP India.
-- Alternates are ranked within 250 NM: half the score is distance, half is the smallest of the visibility, ceiling and crosswind margins. They use current METARs, not the forecast at arrival.
-- TAF charts show the worse value while a `BECMG` change is under way. Shading includes `TEMPO` and `PROB` conditions.
-- Aircraft figures are typical planning values. Fuel estimates assume still air.
+[`render.yaml`](render.yaml) describes a free web service with a health check at `/api/health`.
+
+1. Push this repository to GitHub.
+2. Replace `YOUR-USERNAME/aerobrief` in the button link at the top of this file.
+3. Select the button, or choose **New > Blueprint** in Render and pick the repository.
+
+Render's free services sleep when idle, so the first visit after a quiet spell is slow.
+
+### Settings
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `ALLOWED_ORIGINS` | empty | Comma-separated origins allowed to call the API from another website. The bundled frontend doesn't need it. |
+| `PYTHON_VERSION` | `3.14.6` | Python version used by Render |
+
+Each weather request has 4 seconds to connect, 8 seconds per read and 12 seconds overall before sample data is used. The browser gives up on the server after 30 seconds.
+
+## Known limits
+
+- **ILS categories:** most are unconfirmed and marked `*`. `ils_verified` in [`airports.json`](backend/data/airports.json) records which ones are confirmed. Check AIP India.
+- **Aircraft figures:** typical planning values, not flight manual data.
+- **Fuel:** assumes still air and a direct route.
+- **Alternates:** the finder uses current METARs, not the forecast at arrival. Leaving the planner's alternate blank picks the nearest airport without checking its weather.
+- **Goa:** Dabolim is `VOGO`. The former code `VAGO` also works.
+
+## Data sources
+
+Weather: [AviationWeather.gov](https://aviationweather.gov/data/api/). Runways: [OurAirports](https://ourairports.com/data/) (public domain). Magnetic variation: World Magnetic Model 2025. Coastline: [Natural Earth](https://www.naturalearthdata.com/) (public domain), simplified and stored in `frontend/land.json`. Typeface: [B612](https://b612-font.com/), designed for Airbus cockpit displays.

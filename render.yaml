@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: aerobrief
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT --proxy-headers
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.6
+      # Only needed if another website calls this API: comma-separated origins.
+      - key: ALLOWED_ORIGINS
+        value: ""

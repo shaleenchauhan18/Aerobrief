@@ -103,13 +103,12 @@ function baseOptions(title, unit, legend) {
   const font = { family: token("--sans"), size: 12 };
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   return {
-    indexAxis: "y",
     responsive: true,
     maintainAspectRatio: false,
     animation: still ? false : { duration: 300 },
     interaction: { mode: "index", axis: "y", intersect: false },
     plugins: {
-      title: { display: true, text: title, align: "start", color: token("--ink"), font: { ...font, size: 13, weight: 600 } },
+      title: { display: true, text: title, align: "start", color: token("--ink"), font: { ...font, size: 15, weight: 700 } },
       legend: { display: legend, position: "top", align: "start", labels: { color: muted, font, boxWidth: 10, boxHeight: 10 } },
       tooltip: { callbacks: { label: (item) => `${item.dataset.label}: ${item.formattedValue} ${unit}` } },
     },
@@ -123,39 +122,6 @@ function baseOptions(title, unit, legend) {
   };
 }
 
-const bars = (label, data, color) => ({
-  label, data, backgroundColor: color, borderRadius: 4, maxBarThickness: 14,
-  categoryPercentage: 0.75, barPercentage: 0.85,
-});
-
-export function drawWindChart(runways) {
-  const rows = runways.filter((runway) => runway.headwind_kt != null);
-  document.getElementById("wind-chart-box").style.height = `${90 + rows.length * 34}px`;
-  draw("wind-chart", rows.length ? {
-    type: "bar",
-    data: {
-      labels: rows.map((runway) => runway.runway),
-      datasets: [
-        bars("Headwind (negative is tailwind)", rows.map((r) => r.headwind_kt), token("--series-1")),
-        bars("Crosswind", rows.map((r) => r.crosswind_kt), token("--series-2")),
-      ],
-    },
-    options: baseOptions("Wind components by runway (kt)", "kt", true),
-  } : null);
-}
-
-export function drawFuelChart(fuel) {
-  const keys = Object.keys(FUEL_LABELS);
-  draw("fuel-chart", fuel ? {
-    type: "bar",
-    data: {
-      labels: keys.map((key) => FUEL_LABELS[key]),
-      datasets: [bars("Fuel", keys.map((key) => fuel[key]), token("--series-1"))],
-    },
-    options: baseOptions("Fuel by purpose (kg)", "kg", false),
-  } : null);
-}
-
 /** A temporary value is carried to the end of its interval so the stepped line spans the whole period. */
 function series(points, pick) {
   return points.map((point, index) => ({
@@ -166,7 +132,7 @@ function series(points, pick) {
 
 function line(label, data, color, dashed = false) {
   return {
-    label, data, borderColor: color, backgroundColor: color, borderWidth: 2, borderDash: dashed ? [5, 4] : [],
+    label, data, borderColor: color, backgroundColor: color, borderWidth: 3, borderDash: dashed ? [5, 4] : [],
     stepped: "before", pointRadius: 0, pointHoverRadius: 4, pointHitRadius: 10, spanGaps: false,
   };
 }
@@ -211,7 +177,6 @@ const utc = (time, options) => new Date(time).toLocaleString("en-GB", { timeZone
 function trendOptions(title, unit, timeline, yMax) {
   const options = baseOptions(title, unit, true);
   const { x, y } = options.scales;
-  options.indexAxis = "x";
   Object.assign(options.plugins.legend.labels, {
     usePointStyle: true, pointStyle: "line", pointStyleWidth: 28,
     generateLabels: (chart) => window.Chart.defaults.plugins.legend.labels.generateLabels(chart)
@@ -239,7 +204,8 @@ export function drawTafCharts(timeline) {
   const points = timeline?.points ?? [];
   const has = (pick) => points.some((point) => pick(point) != null);
   const first = token("--series-1");
-  const second = token("--series-2");
+  const windColor = token("--series-2");
+  const gustColor = token("--series-3");
 
   const visibility = (p) => p.prevailing.visibility;
   const temporaryVisibility = (p) => p.temporary?.visibility;
@@ -263,10 +229,10 @@ export function drawTafCharts(timeline) {
     type: "line",
     data: {
       datasets: [
-        line("Wind speed", series(points, speed), first),
-        ...(has(gust) ? [line("Gusts", series(points, gust), second)] : []),
-        ...(has(temporarySpeed) ? [line("Temporary wind", series(points, temporarySpeed), first, true)] : []),
-        ...(has(temporaryGust) ? [line("Temporary gusts", series(points, temporaryGust), second, true)] : []),
+        line("Wind speed", series(points, speed), windColor),
+        ...(has(gust) ? [line("Gusts", series(points, gust), gustColor)] : []),
+        ...(has(temporarySpeed) ? [line("Temporary wind", series(points, temporarySpeed), windColor, true)] : []),
+        ...(has(temporaryGust) ? [line("Temporary gusts", series(points, temporaryGust), gustColor, true)] : []),
       ],
     },
     options: trendOptions("Wind speed and gusts (kt)", "kt", timeline, { suggestedMax: 20 }),
