@@ -1,4 +1,5 @@
 import { flightCheck } from "./check.js";
+import { term } from "./glossary.js";
 import { bothRange, bothTimes, durationText, el, fact, indiaTime, periodText, skyText, visibilityText, windText } from "./format.js";
 
 const HOUR = 3600 * 1000;
@@ -51,7 +52,8 @@ function stationCard(icao, scenario) {
   return el("article", { className: "station" },
     el("p", { className: "role", text: role }),
     el("h3", { text: airport.city }),
-    el("p", { className: "muted", text: `Runways ${strips}. ${ils ? `Best landing system: ${ils}.` : "No ILS listed."}` }),
+    el("p", { className: "muted", text: `Runways ${strips}. ` },
+      ...(ils ? ["Best ", term("ils", "landing system"), `: ${ils}.`] : ["No ", term("ils", "ILS"), " listed."])),
     el("dl", { className: "now" },
       fact("Wind now", windText(metar.wind)), fact("Visibility now", visibilityText(metar.visibility)), fact("Sky now", skyText(metar))),
     el("p", { className: "role", text: "Forecast" }),

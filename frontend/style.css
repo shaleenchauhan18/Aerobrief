@@ -60,6 +60,13 @@ button { font-family: inherit; }
 [data-tone="warn"] { color: var(--warn); --tone: var(--amber); } [data-tone="unknown"] { color: var(--unknown); --tone: var(--grey); }
 [data-tone="plain"] { --tone: var(--ink); }
 
+/* Words that explain themselves, and the one note they share. */
+.term { position: relative; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; text-decoration: underline dotted; text-decoration-thickness: 1.5px; text-underline-offset: 4px; cursor: pointer; }
+.term::after { content: ""; position: absolute; inset: -5px -6px; }
+.term:hover { text-decoration-style: solid; }
+.meaning-note { position: absolute; inset: auto; width: max-content; max-width: min(360px, 100vw - 24px); margin: 0; padding: 16px 18px; border: 1px solid var(--edge); border-radius: var(--soft); background: var(--pop); color: var(--ink); box-shadow: 0 6px 20px rgb(0 0 0 / .3); }
+.meaning-note p { margin: 4px 0 12px; line-height: 1.45; }
+
 /* Glass: panels blur the airfield behind them. Inside them, rules divide content instead of more boxes. */
 .panel, .topbar { background: var(--glass); box-shadow: var(--glass-edge); -webkit-backdrop-filter: blur(26px) saturate(1.35); backdrop-filter: blur(26px) saturate(1.35); }
 .panel { position: relative; min-width: 0; padding: var(--pad); border-radius: var(--round); }
@@ -284,8 +291,8 @@ option { background: var(--pop); color: var(--ink); }
 .fuel-block { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 20px 48px; margin-top: 26px; padding-top: 24px; border-top: 1px solid var(--rule); }
 #fuel-bar { padding-top: 8px; }
 .fuel { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px 20px; margin-top: 16px; }
-.fuel dt { color: var(--muted); font-size: .9375rem; }
-.fuel dt::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; background: var(--tone); }
+.fuel dt { display: flex; align-items: baseline; color: var(--muted); font-size: .9375rem; }
+.fuel dt::before { content: ""; flex: none; width: 9px; height: 9px; margin-right: 8px; background: var(--tone); }
 .fuel dd { color: var(--ink); font-size: 1.125rem; font-weight: 500; }
 
 /* Tables */
@@ -426,7 +433,7 @@ footer strong { color: var(--ink); font-weight: 500; }
   body { font-size: 10pt; font-weight: 400; }
   .panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .page { max-width: none; padding: 0; }
-  .backdrop, .topbar, .skip, #map-reset, .leaflet-control-zoom, form button, #alternates-table .button { display: none !important; }
+  .backdrop, .topbar, .skip, .meaning-note, #map-reset, .leaflet-control-zoom, form button, #alternates-table .button { display: none !important; }
   .chart, .brief-card, table, tr, .facts > div, .risks li, .brief-alerts li, .raw { break-inside: avoid; }
   h1, h2, h3 { break-after: avoid; }
   thead { display: table-header-group; }

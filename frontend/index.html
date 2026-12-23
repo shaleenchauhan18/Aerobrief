@@ -52,7 +52,7 @@
       <ul id="notices" class="notices" hidden></ul>
 
       <section class="view overview" id="overview">
-        <header class="view-head"><h1>Can this flight go?</h1><p>See the answer and the reasons, then check the weather at any of 16 Indian airports from the top bar.</p>
+        <header class="view-head"><h1>Can this flight go?</h1><p>See the answer and the reasons, then check the weather at any of 16 Indian airports from the top bar. Select any word with a dotted underline to see what it means.</p>
           <div class="actions">
             <a class="button" href="#route">Change this flight</a>
             <button type="button" id="export-brief" class="button solid" disabled>Export Dispatch Brief</button>
@@ -83,7 +83,7 @@
           <p id="category-meaning" class="meaning"></p>
           <div class="pair">
             <div><h3>Best runway</h3><p id="best-runway" class="runway-plate">–</p></div>
-            <div><h3>Crosswind limit used</h3><p id="crosswind-load" class="load"><i></i><span>–</span></p></div>
+            <div><h3><button type="button" class="term" data-term="crosswind">Crosswind</button> limit used</h3><p id="crosswind-load" class="load"><i></i><span>–</span></p></div>
           </div>
           <a class="button" href="#weather">See full weather</a>
         </div>
@@ -98,9 +98,9 @@
       <section class="view weather" id="weather" hidden>
         <header class="view-head"><h1>Weather in <span data-airport>the airport</span></h1><p>What the airport is reporting at the moment.</p></header>
         <div class="panel now">
-          <div class="panel-head"><h2>Right now</h2><p class="note" title="Instrument landing category needed in this weather">Landing aid needed: <span id="ils-status">–</span></p></div>
+          <div class="panel-head"><h2>Right now</h2><p class="note" title="Instrument landing category needed in this weather"><button type="button" class="term" data-term="ils">Landing aid</button> needed: <span id="ils-status">–</span></p></div>
           <dl id="conditions" class="facts"></dl>
-          <details class="coded"><summary>Show the coded report</summary><p class="footnote">Times inside the coded report are in UTC.</p><pre id="raw-metar" class="raw">–</pre></details>
+          <details class="coded"><summary>Show the coded report</summary><p class="footnote">This is the <button type="button" class="term" data-term="metar">METAR</button>. Times inside it are in UTC.</p><pre id="raw-metar" class="raw">–</pre></details>
           <p id="airport-meta" class="footnote"></p>
         </div>
         <div class="panel air">
@@ -124,20 +124,20 @@
         <thead><tr><th scope="col">Period</th><th scope="col">Wind</th><th scope="col">Visibility</th><th scope="col">Weather and cloud</th></tr></thead>
         <tbody></tbody>
       </table></div>
-          <details class="coded"><summary>Show the coded report</summary><p class="footnote">Times inside the coded report are in UTC.</p><pre id="raw-taf" class="raw">–</pre></details>
+          <details class="coded"><summary>Show the coded report</summary><p class="footnote">This is the <button type="button" class="term" data-term="taf">TAF</button>. Times inside it are in UTC.</p><pre id="raw-taf" class="raw">–</pre></details>
         </div>
       </section>
 
       <section class="view runways" id="runways" hidden>
         <header class="view-head"><h1>Runways at <span data-airport>the airport</span></h1><p>Aircraft land into the wind, so the best runway has the most headwind and the least crosswind.</p></header>
         <div class="panel compass">
-          <div class="panel-head"><h2>Runway wind</h2><p class="note">Magnetic</p></div>
+          <div class="panel-head"><h2>Runway wind</h2><p class="note"><button type="button" class="term" data-term="magnetic">Magnetic</button></p></div>
           <div id="windrose"></div>
         </div>
         <div class="panel">
           <div class="panel-head"><h2>All runways</h2><p id="runway-basis" class="muted"></p></div>
           <div class="scroll"><table id="runway-table">
-          <thead><tr><th scope="col">Runway</th><th scope="col">Head / tail</th><th scope="col">Crosswind</th><th scope="col">Length</th><th scope="col">ILS</th></tr></thead>
+          <thead><tr><th scope="col">Runway</th><th scope="col"><button type="button" class="term" data-term="headwind">Head / tail</button></th><th scope="col"><button type="button" class="term" data-term="crosswind">Crosswind</button></th><th scope="col">Length</th><th scope="col"><button type="button" class="term" data-term="ils">ILS</button></th></tr></thead>
           <tbody></tbody>
         </table></div>
           <p class="footnote">Select a runway to show it on the compass. Bars show crosswind against the aircraft limit. ILS categories marked * are unconfirmed; check AIP India.</p>
@@ -168,8 +168,8 @@
           </div>
           <div id="map" role="region" aria-label="Route map with airports coloured by flight category"></div>
           <ul class="legend" aria-label="Flight category key">
-            <li><i data-category="VFR"></i>VFR</li><li><i data-category="MVFR"></i>MVFR</li>
-            <li><i data-category="IFR"></i>IFR</li><li><i data-category="LIFR"></i>LIFR</li>
+            <li><i data-category="VFR"></i><button type="button" class="term" data-term="vfr">VFR</button></li><li><i data-category="MVFR"></i><button type="button" class="term" data-term="mvfr">MVFR</button></li>
+            <li><i data-category="IFR"></i><button type="button" class="term" data-term="ifr">IFR</button></li><li><i data-category="LIFR"></i><button type="button" class="term" data-term="lifr">LIFR</button></li>
             <li><i></i>No report</li>
           </ul>
         </div>
@@ -177,7 +177,7 @@
           <div class="panel-head"><h2>Flight plan</h2><p id="plan-verdict" class="pill"></p></div>
           <dl id="plan-facts" class="facts"></dl>
           <div class="fuel-block">
-            <p class="figure"><strong id="fuel-total"></strong><span>Block fuel<br><span id="fuel-litres"></span></span></p>
+            <p class="figure"><strong id="fuel-total"></strong><span><button type="button" class="term" data-term="blockfuel">Block fuel</button><br><span id="fuel-litres"></span></span></p>
             <div>
               <ol id="fuel-bar" class="segments" aria-hidden="true"></ol>
               <dl id="fuel" class="fuel"></dl>
@@ -221,7 +221,7 @@
       <section class="view e6b" id="e6b" hidden>
         <header class="view-head"><h1>Flight calculators</h1><p>Quick answers for descent, airspeed and wind, like a pilot’s E6B.</p></header>
         <form class="panel" data-calculator="tod">
-        <h2>Top of descent</h2>
+        <h2><button type="button" class="term" data-term="tod">Top of descent</button></h2>
         <label class="field">Cruise (ft)<input name="cruise" type="number" value="35000" step="100" required></label>
         <label class="field">Target (ft)<input name="target" type="number" value="3000" step="100" required></label>
         <label class="field">Ground speed (kt)<input name="groundSpeed" type="number" value="450" min="1" required></label>
@@ -229,21 +229,21 @@
         <output></output>
       </form>
       <form class="panel" data-calculator="tas">
-        <h2>True airspeed</h2>
+        <h2><button type="button" class="term" data-term="tas">True airspeed</button></h2>
         <label class="field">IAS (kt)<input name="ias" type="number" value="280" min="1" required></label>
         <label class="field">Pressure altitude (ft)<input name="altitude" type="number" value="35000" step="100" required></label>
         <label class="field">OAT (°C, optional)<input name="oat" type="number" placeholder="ISA"></label>
         <output></output>
       </form>
       <form class="panel" data-calculator="wca">
-        <h2>Wind correction</h2>
+        <h2><button type="button" class="term" data-term="windcorrection">Wind correction</button></h2>
         <label class="field">Course (°)<input name="course" type="number" value="203" min="0" max="360" required></label>
         <label class="field">TAS (kt)<input name="tas" type="number" value="450" min="1" required></label>
         <label class="field">Wind from (°)<input name="windDirection" type="number" value="270" min="0" max="360" required></label>
         <label class="field">Wind speed (kt)<input name="windSpeed" type="number" value="60" min="0" required></label>
         <output></output>
       </form>
-          <p class="footnote">IAS is treated as calibrated airspeed. Use the same north reference for course and wind.</p>
+          <p class="footnote"><button type="button" class="term" data-term="ias">IAS</button> is treated as calibrated airspeed. Use the same north reference for course and wind.</p>
       </section>
     </main>
 

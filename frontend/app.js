@@ -6,6 +6,7 @@ import { initE6B } from "./e6b.js";
 import {
   bothDayTimes, bothRange, bothTimes, durationText, el, fact, feet, indiaTime, leaveText, number, periodText, rvrText, skyText, visibilityText, windText,
 } from "./format.js";
+import { initGlossary, keepTermFocus, term } from "./glossary.js";
 import { degrees, shape, WindRose } from "./windrose.js";
 
 // NASA's mosaic has even colour across the country; Sentinel-2 is sharp enough to show runways.
@@ -26,10 +27,10 @@ const REFRESH_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 30 * 1000;
 const CATEGORY_TONE = { VFR: "good", MVFR: "info", IFR: "bad", LIFR: "severe" };
 const CATEGORY_MEANING = {
-  VFR: "VFR means clear enough to fly by sight.",
-  MVFR: "MVFR means marginal: flying by sight is possible, with care.",
-  IFR: "IFR means low visibility or cloud, so pilots fly on instruments.",
-  LIFR: "LIFR means very low visibility or cloud. Landing may not be possible.",
+  VFR: " means clear enough to fly by sight.",
+  MVFR: " means marginal: flying by sight is possible, with care.",
+  IFR: " means low visibility or cloud, so pilots fly on instruments.",
+  LIFR: " means very low visibility or cloud. Landing may not be possible.",
 };
 const VERDICTS = {
   go: ["Go", "good", "Nothing in the weather or limits stands in the way."],
@@ -96,7 +97,8 @@ function headline(metar, analysis) {
 function renderSummary({ airport, metar, source, delayed_since: delayed, notices, runway_analysis: analysis }) {
   $("airport-name").replaceChildren(airport.city, " ", el("span", { text: airport.icao }));
   $("headline").textContent = headline(metar, analysis);
-  $("category-meaning").textContent = CATEGORY_MEANING[metar?.flight_category] ?? "";
+  const category = metar?.flight_category;
+  $("category-meaning").replaceChildren(...(category ? [term(category.toLowerCase(), category), CATEGORY_MEANING[category]] : []));
   for (const node of document.querySelectorAll("[data-airport]")) node.textContent = airport.city;
   const variation = airport.magnetic_variation;
   $("airport-meta").textContent = [
@@ -131,15 +133,15 @@ function renderConditions({ metar, raw }) {
   const temperature = (value) => (value == null ? "–" : `${value}°C`);
   $("conditions").replaceChildren(
     fact("Observed", metar.observed_at ? bothDayTimes(metar.observed_at) : "–"),
-    fact("Wind (true)", windText(wind), wind?.sector_from_deg != null
+    fact(term("truewind", "Wind (true)"), windText(wind), wind?.sector_from_deg != null
       ? `Varying ${degrees(wind.sector_from_deg)} to ${degrees(wind.sector_to_deg)}` : ""),
     fact("Visibility", visibilityText(visibility), visibility
       ? `${visibility.statute_miles} statute miles${visibility.minimum_meters ? `; ${visibility.minimum_meters} m to the ${visibility.minimum_direction}` : ""}` : ""),
     fact("Weather", metar.weather.map((w) => w.description).join(", ") || "None reported"),
-    fact("Cloud", skyText(metar), `Ceiling: ${metar.ceiling_ft_agl == null ? "none reported" : feet(metar.ceiling_ft_agl)}`),
-    fact("Temperature / dew point", `${temperature(metar.temperature_c)} / ${temperature(metar.dewpoint_c)}`),
-    fact("QNH", metar.qnh_hpa == null ? "–" : `${metar.qnh_hpa} hPa`, metar.qnh_inhg == null ? "" : `${metar.qnh_inhg.toFixed(2)} inHg`),
-    fact("RVR", metar.rvr.map(rvrText).join("; ") || "Not reported"),
+    fact(term("ceiling", "Cloud"), skyText(metar), `Ceiling: ${metar.ceiling_ft_agl == null ? "none reported" : feet(metar.ceiling_ft_agl)}`),
+    fact(term("dewpoint", "Temperature / dew point"), `${temperature(metar.temperature_c)} / ${temperature(metar.dewpoint_c)}`),
+    fact(term("qnh", "QNH"), metar.qnh_hpa == null ? "–" : `${metar.qnh_hpa} hPa`, metar.qnh_inhg == null ? "" : `${metar.qnh_inhg.toFixed(2)} inHg`),
+    fact(term("rvr", "RVR"), metar.rvr.map(rvrText).join("; ") || "Not reported"),
   );
   if (metar.trend) $("conditions").append(fact("Trend", metar.trend === "NOSIG" ? "No significant change" : metar.trend));
 }
@@ -166,11 +168,11 @@ function renderTrend(taf) {
   drawTafCharts(state.timeline);
   renderOutlook(state.timeline);
   if (!state.timeline) return;
-  const names = { ifr: "IFR conditions", cat1: "Below CAT I minima" };
+  const names = { ifr: ["ifr", "IFR conditions"], cat1: ["minima", "Below CAT I minima"] };
   const items = state.timeline.periods.map(({ level, from, to }) => {
     const swatch = el("i");
     swatch.dataset.level = level;
-    return el("li", {}, swatch, `${names[level]}: ${bothRange(from, to)}`);
+    return el("li", {}, swatch, el("span", {}, term(...names[level]), `: ${bothRange(from, to)}`));
   });
   if (!items.length) items.push(el("li", { text: "No period below IFR or CAT I minima." }));
   if (state.timeline.end - state.timeline.start < 24 * 3600 * 1000) {
@@ -245,8 +247,8 @@ function renderAtmosphere({ atmosphere }) {
   }
   const isa = atmosphere.isa_deviation_c;
   $("atmosphere").replaceChildren(
-    fact("Pressure altitude", feet(atmosphere.pressure_altitude_ft)),
-    fact("Density altitude", feet(atmosphere.density_altitude_ft), isa == null ? "" : `ISA ${isa >= 0 ? "+" : "−"}${Math.abs(isa)}°C`),
+    fact(term("pressurealt", "Pressure altitude"), feet(atmosphere.pressure_altitude_ft)),
+    fact(term("densityalt", "Density altitude"), feet(atmosphere.density_altitude_ft), isa == null ? "" : `ISA ${isa >= 0 ? "+" : "−"}${Math.abs(isa)}°C`),
     fact("Estimated cloud base", atmosphere.estimated_cloud_base_ft_agl == null ? "–" : `${feet(atmosphere.estimated_cloud_base_ft_agl)} AGL`, "From temperature spread"),
     fact("Freezing level", atmosphere.icing.freezing_level_ft_agl == null ? "–" : `${feet(atmosphere.icing.freezing_level_ft_agl)} AGL`, "Standard lapse rate"),
   );
@@ -263,11 +265,13 @@ function renderAtmosphere({ atmosphere }) {
 }
 
 function renderBriefing() {
-  renderSummary(state.briefing);
-  renderConditions(state.briefing);
-  renderForecast(state.briefing);
-  renderRunways();
-  renderAtmosphere(state.briefing);
+  keepTermFocus(() => {
+    renderSummary(state.briefing);
+    renderConditions(state.briefing);
+    renderForecast(state.briefing);
+    renderRunways();
+    renderAtmosphere(state.briefing);
+  });
 }
 
 async function loadBriefing() {
@@ -307,7 +311,7 @@ async function loadOverview() {
     const sample = $("sample-toggle").checked;
     state.stations = (await api(`/api/overview${sample ? "?sample=true" : ""}`)).stations;
     updateMarkers();
-    renderNetwork();
+    keepTermFocus(renderNetwork);
     renderFlight();
   } catch (error) {
     console.warn("Overview unavailable:", error.message);
@@ -328,7 +332,7 @@ function renderNetwork() {
   $("network-counts").replaceChildren(...groups.map(({ category, airports }) => {
     const badge = el("i", { ariaHidden: "true" });
     badge.dataset.tone = CATEGORY_TONE[category];
-    const item = el("li", {}, badge, el("strong", { text: airports.length }), el("span", { text: category }));
+    const item = el("li", {}, badge, el("strong", { text: airports.length }), el("span", {}, term(category.toLowerCase(), category)));
     item.title = airports.map((airport) => airport.city).join(", ") || "None";
     return item;
   }));
@@ -559,17 +563,19 @@ function renderPlan(plan, fit) {
   $("plan-verdict").dataset.tone = plan.feasible ? "good" : "bad";
   $("plan-facts").replaceChildren(
     fact("Route", `${plan.departure} to ${plan.destination}`, `Initial track ${degrees(plan.initial_track_true)} true`),
-    fact("Distance", `${number(plan.distance_nm)} NM`, "Great circle"),
+    fact(term("nm", "Distance"), `${number(plan.distance_nm)} NM`, "Great circle"),
     fact("Time enroute", durationText(plan.ete_minutes)),
-    fact("Alternate", plan.alternate, `${number(plan.alternate_distance_nm)} NM${ALTERNATE_BASIS[plan.alternate_basis]}${plan.alternate_weather_source === "sample" ? " (sample weather)" : ""}`),
+    fact(term("alternate", "Alternate"), plan.alternate, `${number(plan.alternate_distance_nm)} NM${ALTERNATE_BASIS[plan.alternate_basis]}${plan.alternate_weather_source === "sample" ? " (sample weather)" : ""}`),
     fact("Take-off weight", `${number(plan.weights_kg.takeoff)} kg`, `Maximum ${number(plan.weights_kg.max_takeoff)} kg`),
     fact("Landing weight", `${number(plan.weights_kg.landing)} kg`, `Maximum ${number(plan.weights_kg.max_landing)} kg`),
   );
   const details = { contingency: " (5%)", final_reserve: ` (${plan.reserve_minutes} min)` };
+  const terms = { contingency: "contingency", final_reserve: "reserve" };
   const keys = Object.keys(FUEL_LABELS);
   segments($("fuel-bar"), keys.map((key) => [FUEL_TONE[key], fuel[key]]), block);
   $("fuel").replaceChildren(...keys.map((key) => {
-    const item = fact(FUEL_LABELS[key] + (details[key] ?? ""), `${number(fuel[key])} kg`);
+    const label = FUEL_LABELS[key] + (details[key] ?? "");
+    const item = fact(terms[key] ? term(terms[key], label) : label, `${number(fuel[key])} kg`);
     item.dataset.tone = FUEL_TONE[key];
     return item;
   }));
@@ -621,7 +627,7 @@ async function calculatePlan({ background = false } = {}) {
     if (request !== state.planRequest) return;
     const moved = plan.alternate !== state.plan?.alternate;
     state.plan = plan;
-    renderPlan(plan, !background || moved);
+    keepTermFocus(() => renderPlan(plan, !background || moved));
   } catch (error) {
     if (request !== state.planRequest) return;
     if (background) {
@@ -1002,6 +1008,7 @@ async function start() {
   showClock();
   setInterval(showClock, 5000);
   initViews();
+  initGlossary();
   $("theme-toggle").addEventListener("click", toggleTheme);
   try {
     const [dataset, aircraft] = await Promise.all([api("/api/airports"), api("/api/aircraft")]);

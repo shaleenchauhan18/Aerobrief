@@ -7,10 +7,11 @@ export function el(tag, { text, ...properties } = {}, ...children) {
   return node;
 }
 
+/** `term` is text or an element, such as a glossary button. */
 export function fact(term, value, detail) {
   const dd = el("dd", { text: value });
   if (detail) dd.append(el("small", { text: detail }));
-  return el("div", {}, el("dt", { text: term }), dd);
+  return el("div", {}, el("dt", {}, term), dd);
 }
 
 export const number = (value) => value.toLocaleString("en-IN");

@@ -1,10 +1,12 @@
 import { bothRange, bothTimes, leaveText } from "../frontend/format.js";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { dispatchAlerts } from "../frontend/brief.js";
 import { departureAdvice, departureOutlook, flightCheck } from "../frontend/check.js";
 import { buildTafTimeline, hourlyWind, visibilityBlocks } from "../frontend/charts.js";
+import { notePlace, TERMS } from "../frontend/glossary.js";
 import { topOfDescent, trueAirspeed, windCorrection } from "../frontend/e6b.js";
 
 const at = (hour) => new Date(Date.UTC(2026, 11, 22, hour)).toISOString();
@@ -324,4 +326,25 @@ test("crosswind limit, missing weather and sample data raise warnings", () => {
   assert.deepEqual(missing.map((a) => a.level), ["warning", "caution"]);
   assert.match(alertsFor(station("VABB", { source: "sample" }))[0].text, /sample weather/);
   assert.match(alertsFor(station("VABB", { metar: { observed_at: at(5) } }))[0].text, /120 minutes old/);
+});
+
+test("every word marked for explanation has a meaning, and every meaning is used", () => {
+  const read = (name) => readFileSync(new URL(`../frontend/${name}`, import.meta.url), "utf8");
+  const app = read("app.js");
+  const used = new Set([
+    ...[...read("index.html").matchAll(/data-term="([^"]+)"/g)].map((match) => match[1]),
+    ...[...(app + read("scenarios.js")).matchAll(/\bterm\("([^"]+)"/g)].map((match) => match[1]),
+    // Named through a lookup in app.js: flight categories, forecast limits and fuel.
+    "vfr", "mvfr", "ifr", "lifr", "minima", "contingency", "reserve",
+  ]);
+  assert.deepEqual([...used].sort(), Object.keys(TERMS).sort());
+  for (const [title, text] of Object.values(TERMS)) assert.ok(title && text.endsWith("."), title);
+});
+
+test("a meaning opens under its word, above it near the bottom, and never off the side", () => {
+  const view = { width: 375, height: 800 };
+  const note = { width: 340, height: 150 };
+  assert.deepEqual(notePlace({ left: 20, top: 100, bottom: 120 }, note, view), { left: 20, top: 128 });
+  assert.deepEqual(notePlace({ left: 300, top: 700, bottom: 720 }, note, view), { left: 23, top: 542 });
+  assert.deepEqual(notePlace({ left: 0, top: 60, bottom: 80 }, note, { width: 375, height: 200 }), { left: 12, top: 88 });
 });
