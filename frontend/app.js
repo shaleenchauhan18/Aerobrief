@@ -7,6 +7,7 @@ import {
   bothDayTimes, bothRange, bothTimes, durationText, el, fact, feet, indiaTime, leaveText, number, periodText, rvrText, skyText, visibilityText, windText,
 } from "./format.js";
 import { initGlossary, keepTermFocus, term } from "./glossary.js";
+import { flightLink, readFlightLink } from "./share.js";
 import { degrees, shape, WindRose } from "./windrose.js";
 
 // NASA's mosaic has even colour across the country; Sentinel-2 is sharp enough to show runways.
@@ -602,6 +603,7 @@ async function calculatePlan({ background = false } = {}) {
   const form = $("planner");
   const button = form.querySelector("button[type=submit]");
   const request = ++state.planRequest;
+  const payload = Number(form.elements.payload.value);
   if (!background) $("planner-error").hidden = true;
   button.disabled = true;
   try {
@@ -619,14 +621,14 @@ async function calculatePlan({ background = false } = {}) {
         destination: values.destination,
         alternate: values.alternate.trim() || null,
         altitude_ft: parseAltitude(values.altitude),
-        payload_kg: Number(values.payload),
+        payload_kg: payload,
         sample: $("sample-toggle").checked,
         departure_at: chosenDeparture(),
       }),
     });
     if (request !== state.planRequest) return;
     const moved = plan.alternate !== state.plan?.alternate;
-    state.plan = plan;
+    Object.assign(state, { plan, payload });
     keepTermFocus(() => renderPlan(plan, !background || moved));
   } catch (error) {
     if (request !== state.planRequest) return;
@@ -782,6 +784,57 @@ async function checkFlight() {
   }
 }
 
+/** Copy a link to this flight, or show it if the browser does not allow copying. */
+async function shareFlight() {
+  if (!state.plan) await calculatePlan();
+  const { plan, payload } = state;
+  if (!plan) {
+    openView("route");
+    $("planner-error").scrollIntoView({ block: "center" });
+    return;
+  }
+  const link = flightLink(plan, payload, state.aircraft.find(({ id }) => id === plan.aircraft), location.href);
+  try {
+    await navigator.clipboard.writeText(link);
+    showShareNote("Link copied. It opens this route and aircraft, leaving now, with the weather at that time.");
+  } catch {
+    showShareNote("Copy this link to share the flight: ", el("a", { href: link, text: link }));
+  }
+}
+
+function showShareNote(...content) {
+  $("share-note").replaceChildren(...content);
+}
+
+/** Fill the planner from a shared link. A link with any mistake is left out completely. */
+function openSharedFlight() {
+  const flight = readFlightLink(location.search, state.airports, state.aircraft);
+  if (!flight) return;
+  if (flight.error) {
+    forgetSharedFlight();
+    showShareNote("The shared link is incomplete or has a mistake in it, so this is the usual example flight.");
+    return;
+  }
+  const fields = $("planner").elements;
+  $("aircraft-select").value = flight.aircraft;
+  applyAircraftDefaults();
+  fields.departure.value = flight.departure;
+  fields.destination.value = flight.destination;
+  fields.alternate.value = flight.alternate ?? "";
+  if (flight.altitude_ft != null) fields.altitude.value = `${flight.altitude_ft} ft`;
+  if (flight.payload_kg != null) fields.payload.value = flight.payload_kg;
+  $("alternates-form").elements.destination.value = flight.destination;
+  $("airport-select").value = flight.departure;
+  clearPlan();
+  showShareNote("This flight was opened from a shared link. For training only.");
+}
+
+/** Once the flight changes, the address must not bring back the old one on a reload. */
+function forgetSharedFlight() {
+  showShareNote();
+  if (location.search) history.replaceState(null, "", `${location.pathname}${location.hash}`);
+}
+
 async function exportBrief() {
   const button = $("export-brief");
   button.disabled = true;
@@ -853,6 +906,7 @@ function alternateRow(item) {
       const fields = $("planner").elements;
       fields.destination.value = $("alternates-form").elements.destination.value.trim().toUpperCase();
       fields.alternate.value = item.icao;
+      forgetSharedFlight();
       openView("route");
       $("planner").requestSubmit();
     });
@@ -1029,6 +1083,7 @@ async function start() {
   renderNetwork();
   buildMap();
   applyAircraftDefaults();
+  openSharedFlight();
   initE6B($("e6b"));
   api("/api/scenarios").then((scenarios) => initPractice($("practice-body"), scenarios, state.aircraft)).catch((error) => {
     $("practice-body").replaceChildren(el("p", { className: "panel error", text: `The scenarios could not be loaded: ${error.message}. Reload the page to try again.` }));
@@ -1048,6 +1103,7 @@ async function start() {
       setDeparture(event.target.value);
       return;
     }
+    forgetSharedFlight();
     if (event.target.name === "destination") $("alternates-form").elements.destination.value = event.target.value;
     if (["departure", "destination"].includes(event.target.name)) clearAlternates();
     clearPlan();
@@ -1056,6 +1112,8 @@ async function start() {
   $("planner").addEventListener("submit", submitPlan);
   $("export-brief").addEventListener("click", exportBrief);
   $("export-brief").disabled = false;
+  $("share-flight").addEventListener("click", shareFlight);
+  $("share-flight").disabled = false;
   $("aircraft-select").addEventListener("change", () => {
     applyAircraftDefaults();
     calculatePlan();

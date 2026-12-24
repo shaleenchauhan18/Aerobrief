@@ -109,6 +109,8 @@ button { font-family: inherit; }
 .view-head > :is(h1, p) { grid-column: 1; }
 .view-head p { max-width: 96ch; color: var(--muted); }
 .actions { grid-area: 1 / 2 / span 2; display: flex; flex-wrap: wrap; gap: 10px; }
+.view-head .share-note { grid-column: 1 / -1; max-width: none; margin-top: 6px; color: var(--ink); overflow-wrap: anywhere; }
+.share-note:empty { display: none; }
 .notices { margin-top: 24px; padding: 11px 18px 9px; border-radius: 20px; background: var(--amber); color: var(--on-tone); font-weight: 500; }
 main[aria-busy="true"] :is(.airport, .outlook, .weather, .forecast, .runways) > * { opacity: .55; }
 

@@ -7,6 +7,7 @@ import { dispatchAlerts } from "../frontend/brief.js";
 import { departureAdvice, departureOutlook, flightCheck } from "../frontend/check.js";
 import { buildTafTimeline, hourlyWind, visibilityBlocks } from "../frontend/charts.js";
 import { notePlace, TERMS } from "../frontend/glossary.js";
+import { flightLink, readFlightLink } from "../frontend/share.js";
 import { topOfDescent, trueAirspeed, windCorrection } from "../frontend/e6b.js";
 
 const at = (hour) => new Date(Date.UTC(2026, 11, 22, hour)).toISOString();
@@ -347,4 +348,46 @@ test("a meaning opens under its word, above it near the bottom, and never off th
   assert.deepEqual(notePlace({ left: 20, top: 100, bottom: 120 }, note, view), { left: 20, top: 128 });
   assert.deepEqual(notePlace({ left: 300, top: 700, bottom: 720 }, note, view), { left: 23, top: 542 });
   assert.deepEqual(notePlace({ left: 0, top: 60, bottom: 80 }, note, { width: 375, height: 200 }), { left: 12, top: 88 });
+});
+
+const { airports } = JSON.parse(readFileSync(new URL("../backend/data/airports.json", import.meta.url)));
+const presets = [
+  { id: "A320", default_altitude_ft: 35000, default_payload_kg: 16000 },
+  { id: "C172", default_altitude_ft: 6500, default_payload_kg: 170 },
+];
+const readLink = (query) => readFlightLink(query, airports, presets);
+const sharedPlan = {
+  departure: "VIDP", destination: "VOGO", aircraft: "A320", alternate: "VOBL", alternate_auto_selected: true, cruise_altitude_ft: 35000,
+};
+
+test("a shared link opens the same flight and leaves out what the other person gets anyway", () => {
+  const usual = new URL(flightLink(sharedPlan, 16000, presets[0], "https://example.test/?old=1#route"));
+  assert.equal(usual.href, "https://example.test/?from=VIDP&to=VOGO&aircraft=A320");
+  assert.deepEqual(readLink(usual.search), {
+    departure: "VIDP", destination: "VOGO", aircraft: "A320", alternate: null, altitude_ft: null, payload_kg: null,
+  });
+  const changed = flightLink(
+    { ...sharedPlan, alternate_auto_selected: false, cruise_altitude_ft: 31000 }, 12000.54, presets[0], "https://example.test/",
+  );
+  assert.deepEqual(readLink(new URL(changed).search), {
+    departure: "VIDP", destination: "VOGO", aircraft: "A320", alternate: "VOBL", altitude_ft: 31000, payload_kg: 12000.5,
+  });
+});
+
+test("a shared link accepts small letters and the old Goa code, and ignores unrelated parameters", () => {
+  const flight = readLink("?from=vidp&to=vago&aircraft=C172&utm_source=chat");
+  assert.deepEqual([flight.departure, flight.destination, flight.aircraft], ["VIDP", "VOGO", "C172"]);
+  assert.equal(readLink(""), null);
+  assert.equal(readLink("?utm_source=chat"), null);
+});
+
+test("a shared link with any missing or wrong part is refused whole", () => {
+  const good = "from=VIDP&to=VABB&aircraft=A320";
+  assert.equal(readLink(good).error, undefined);
+  for (const query of [
+    "from=VIDP", "from=VIDP&to=VABB", "from=VIDP&to=VIDP&aircraft=A320", "from=VIDP&to=EGLL&aircraft=A320",
+    "from=VIDP&to=VABB&aircraft=A380", "from=VIDP&to=%3Cimg%20src%3Dx%3E&aircraft=A320", `${good}&to=VOBL`,
+    `${good}&alternate=VABB`, `${good}&alternate=`, `${good}&altitude=999`, `${good}&altitude=45001`,
+    `${good}&altitude=3e4`, `${good}&altitude=FL350`, `${good}&payload=-1`, `${good}&payload=100001`, `${good}&payload=`,
+  ]) assert.deepEqual(readLink(query), { error: true }, query);
 });
