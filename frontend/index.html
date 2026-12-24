@@ -166,7 +166,10 @@
         <div class="panel route-map">
           <div class="panel-head">
             <h2 id="route-summary">Route</h2>
-            <button type="button" id="map-reset" class="button small">Show all airports</button>
+            <div class="map-actions">
+              <button type="button" id="map-zoom" class="button small" hidden>Zoom to airport</button>
+              <button type="button" id="map-reset" class="button small">Show all airports</button>
+            </div>
           </div>
           <div id="map" role="region" aria-label="Route map with airports coloured by flight category"></div>
           <ul class="legend" aria-label="Flight category key">

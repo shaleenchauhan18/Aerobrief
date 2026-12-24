@@ -7,6 +7,7 @@ import { dispatchAlerts } from "../frontend/brief.js";
 import { departureAdvice, departureOutlook, flightCheck } from "../frontend/check.js";
 import { buildTafTimeline, hourlyWind, visibilityBlocks } from "../frontend/charts.js";
 import { notePlace, TERMS } from "../frontend/glossary.js";
+import { runwayArea } from "../frontend/map.js";
 import { flightLink, readFlightLink } from "../frontend/share.js";
 import { topOfDescent, trueAirspeed, windCorrection } from "../frontend/e6b.js";
 
@@ -390,4 +391,19 @@ test("a shared link with any missing or wrong part is refused whole", () => {
     `${good}&alternate=VABB`, `${good}&alternate=`, `${good}&altitude=999`, `${good}&altitude=45001`,
     `${good}&altitude=3e4`, `${good}&altitude=FL350`, `${good}&payload=-1`, `${good}&payload=100001`, `${good}&payload=`,
   ]) assert.deepEqual(readLink(query), { error: true }, query);
+});
+
+test("the airport close-up is square, centred and holds the longest runway at every airport", () => {
+  const { airports } = JSON.parse(readFileSync(new URL("../backend/data/airports.json", import.meta.url), "utf8"));
+  assert.equal(airports.length, 16);
+  for (const airport of airports) {
+    const [[south, west], [north, east]] = runwayArea(airport);
+    const longest = Math.max(...airport.runways.map(({ length_ft }) => length_ft)) * 0.3048;
+    const height = (north - south) * 111320;
+    const width = (east - west) * 111320 * Math.cos((airport.latitude * Math.PI) / 180);
+    near(height, width, 1);
+    near((south + north) / 2, airport.latitude, 1e-9);
+    near((west + east) / 2, airport.longitude, 1e-9);
+    assert.ok(height > longest && height < 2 * longest, airport.icao);
+  }
 });

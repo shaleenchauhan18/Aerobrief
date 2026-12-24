@@ -21,7 +21,7 @@ AeroBrief brings those answers together, shows how each was reached, and exports
 - **Weather:** live METAR and TAF, raw and decoded, with flight category and ILS status.
 - **Runway wind:** headwind and crosswind for every runway end, the best runway, and an SVG wind-rose.
 - **Atmosphere and risk:** pressure and density altitude, cloud base, radiation fog and icing.
-- **Route map:** great-circle route over satellite imagery, with airports coloured by flight category.
+- **Route map:** great-circle route over satellite imagery, with airports coloured by flight category. **Zoom to** the selected airport shows its runways from above. The free imagery is from 2016 and has gaps around Lucknow.
 - **Go/no-go check:** one result for the planned flight, with the reasons for the aircraft and each airport.
 - **Departure time:** leave now or at any of the next 23 full hours, with a go/no-go result for each hour and the best time to leave.
 - **Flight at a glance:** current weather at the departure, destination and alternate.

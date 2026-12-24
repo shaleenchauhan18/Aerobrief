@@ -7,6 +7,7 @@ import {
   bothDayTimes, bothRange, bothTimes, durationText, el, fact, feet, indiaTime, leaveText, number, periodText, rvrText, skyText, visibilityText, windText,
 } from "./format.js";
 import { initGlossary, keepTermFocus, term } from "./glossary.js";
+import { runwayArea } from "./map.js";
 import { flightLink, readFlightLink } from "./share.js";
 import { degrees, shape, WindRose } from "./windrose.js";
 
@@ -452,11 +453,20 @@ function buildMap() {
       .addTo(map).bindTooltip("").on("click", () => selectAirport(airport.icao));
     return [airport.icao, marker];
   }));
-  network = { map, markers, route: null };
+  network = { map, markers, route: null, closeUp: false };
+  $("map-zoom").hidden = false;
   showAllAirports();
 }
 
+const selectedAirport = () => state.airports.find(({ icao }) => icao === $("airport-select").value);
+
+function zoomToAirport() {
+  network.closeUp = true;
+  network.map.fitBounds(runwayArea(selectedAirport()), { animate: false });
+}
+
 function showAllAirports() {
+  if (network) network.closeUp = false;
   if ($("map").offsetWidth) network?.map.fitBounds(state.airports.map((a) => [a.latitude, a.longitude]), { padding: [16, 16], animate: false });
 }
 
@@ -482,6 +492,7 @@ function hoverCard(airport, station) {
 
 function updateMarkers() {
   if (!network) return;
+  $("map-zoom").textContent = `Zoom to ${selectedAirport().city}`;
   const style = getComputedStyle($("map"));
   const color = (name) => style.getPropertyValue(`--${name}`).trim();
   for (const airport of state.airports) {
@@ -598,13 +609,14 @@ function findAlternates() {
   $("alternates-form").requestSubmit();
 }
 
-/** With `background`, a failure keeps the current plan and the map does not move. */
+/** With `background`, a failure keeps the current plan and the map does not move. A close-up chosen meanwhile is kept. */
 async function calculatePlan({ background = false } = {}) {
   const form = $("planner");
   const button = form.querySelector("button[type=submit]");
   const request = ++state.planRequest;
   const payload = Number(form.elements.payload.value);
   if (!background) $("planner-error").hidden = true;
+  if (!background && network) network.closeUp = false;
   button.disabled = true;
   try {
     const values = Object.fromEntries(new FormData(form));
@@ -629,7 +641,7 @@ async function calculatePlan({ background = false } = {}) {
     if (request !== state.planRequest) return;
     const moved = plan.alternate !== state.plan?.alternate;
     Object.assign(state, { plan, payload });
-    keepTermFocus(() => renderPlan(plan, !background || moved));
+    keepTermFocus(() => renderPlan(plan, (!background || moved) && !network?.closeUp));
   } catch (error) {
     if (request !== state.planRequest) return;
     if (background) {
@@ -1022,6 +1034,7 @@ function showView(name) {
   }
   // Neither the map nor the charts can measure themselves while hidden.
   if (current.id === "route" && network) {
+    network.closeUp = false;
     network.map.invalidateSize({ animate: false });
     if (network.route) drawRoute({ fit: true });
     else showAllAirports();
@@ -1089,12 +1102,13 @@ async function start() {
     $("practice-body").replaceChildren(el("p", { className: "panel error", text: `The scenarios could not be loaded: ${error.message}. Reload the page to try again.` }));
   });
 
-  $("airport-select").addEventListener("change", loadBriefing);
+  $("airport-select").addEventListener("change", (event) => selectAirport(event.target.value));
   $("sample-toggle").addEventListener("change", () => {
     $("departure-time").value = "";
     refresh({ recalculate: true });
     findAlternates();
   });
+  $("map-zoom").addEventListener("click", zoomToAirport);
   $("map-reset").addEventListener("click", showAllAirports);
   $("alternates-form").addEventListener("submit", submitAlternates);
   $("alternates-form").addEventListener("input", clearAlternates);

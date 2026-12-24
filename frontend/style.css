@@ -269,6 +269,7 @@ option { background: var(--pop); color: var(--ink); }
 .wide { grid-column: 1 / -1; width: 100%; }
 .route-map { display: flex; flex-direction: column; min-height: 560px; }
 .route-map .panel-head { align-items: center; margin-bottom: 16px; }
+.map-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 #map { flex: 1; min-height: 360px; border-radius: 20px; background: var(--map-sea); z-index: 0; font-family: var(--sans); }
 #map.offline { display: grid; place-items: center; color: var(--muted); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 14px; font-size: .9375rem; }
@@ -435,7 +436,7 @@ footer strong { color: var(--ink); font-weight: 500; }
   body { font-size: 10pt; font-weight: 400; }
   .panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .page { max-width: none; padding: 0; }
-  .backdrop, .topbar, .skip, .meaning-note, #map-reset, .leaflet-control-zoom, form button, #alternates-table .button { display: none !important; }
+  .backdrop, .topbar, .skip, .meaning-note, .map-actions, .leaflet-control-zoom, form button, #alternates-table .button { display: none !important; }
   .chart, .brief-card, table, tr, .facts > div, .risks li, .brief-alerts li, .raw { break-inside: avoid; }
   h1, h2, h3 { break-after: avoid; }
   thead { display: table-header-group; }
