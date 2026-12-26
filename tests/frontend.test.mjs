@@ -1,4 +1,4 @@
-import { bothRange, bothTimes, leaveText } from "../frontend/format.js";
+import { bothRange, bothTimes, leaveText, pauseButton } from "../frontend/format.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -405,5 +405,29 @@ test("the airport close-up is square, centred and holds the longest runway at ev
     near((south + north) / 2, airport.latitude, 1e-9);
     near((west + east) / 2, airport.longitude, 1e-9);
     assert.ok(height > longest && height < 2 * longest, airport.icao);
+  }
+});
+
+test("a button that was disabled while working gets the keyboard focus back, unless it has moved on", () => {
+  const page = { body: {}, activeElement: null };
+  globalThis.document = page;
+  try {
+    const button = { disabled: false, focus() { page.activeElement = this; } };
+    const press = (before, meanwhile) => {
+      page.activeElement = before;
+      const resume = pauseButton(button);
+      assert.equal(button.disabled, true);
+      page.activeElement = meanwhile;
+      resume();
+      assert.equal(button.disabled, false);
+      return page.activeElement;
+    };
+    const field = {};
+    assert.equal(press(button, page.body), button);
+    assert.equal(press(button, field), field);
+    assert.equal(press(field, field), field);
+    assert.equal(press(page.body, page.body), page.body);
+  } finally {
+    delete globalThis.document;
   }
 });

@@ -7,6 +7,19 @@ export function el(tag, { text, ...properties } = {}, ...children) {
   return node;
 }
 
+/**
+ * Disable a button while it works, and return a function that enables it again.
+ * A disabled button loses the keyboard focus, so it gets it back unless the focus has moved on.
+ */
+export function pauseButton(button) {
+  const hadFocus = document.activeElement === button;
+  button.disabled = true;
+  return () => {
+    button.disabled = false;
+    if (hadFocus && [null, document.body].includes(document.activeElement)) button.focus({ preventScroll: true });
+  };
+}
+
 /** `term` is text or an element, such as a glossary button. */
 export function fact(term, value, detail) {
   const dd = el("dd", { text: value });

@@ -4,7 +4,7 @@ import { departureAdvice, departureOutlook, flightCheck } from "./check.js";
 import { initPractice } from "./scenarios.js";
 import { initE6B } from "./e6b.js";
 import {
-  bothDayTimes, bothRange, bothTimes, durationText, el, fact, feet, indiaTime, leaveText, number, periodText, rvrText, skyText, visibilityText, windText,
+  bothDayTimes, bothRange, bothTimes, durationText, el, fact, feet, indiaTime, leaveText, number, pauseButton, periodText, rvrText, skyText, visibilityText, windText,
 } from "./format.js";
 import { initGlossary, keepTermFocus, term } from "./glossary.js";
 import { runwayArea } from "./map.js";
@@ -65,6 +65,15 @@ function setValue(id, text, tone) {
   else delete $(id).dataset.tone;
 }
 
+/** Warnings above the page. They are read aloud, so an unchanged list is left alone. */
+function showNotices(messages) {
+  const list = $("notices");
+  if (JSON.stringify(messages) !== JSON.stringify([...list.children].map((item) => item.textContent))) {
+    list.replaceChildren(...messages.map((text) => el("li", { text })));
+  }
+  list.hidden = !messages.length;
+}
+
 async function api(path, { signal, ...options } = {}) {
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   let response;
@@ -121,8 +130,7 @@ function renderSummary({ airport, metar, source, delayed_since: delayed, notices
   if (best?.below_ils_capability && metar.ils_status !== "CAT I") {
     messages.push(`Conditions call for ${metar.ils_status}, beyond runway ${best.runway}'s listed ILS capability (${best.ils ?? "none"}).`);
   }
-  $("notices").replaceChildren(...messages.map((text) => el("li", { text })));
-  $("notices").hidden = !messages.length;
+  showNotices(messages);
 }
 
 function renderConditions({ metar, raw }) {
@@ -199,13 +207,15 @@ function renderRunways() {
   fill.style.width = `${Math.min(100, (load ?? 0) * 100)}%`;
   label.textContent = load == null ? "Not known" : `${Math.round(load * 100)}% of ${aircraft.crosswind_limit_kt} kt`;
   $("crosswind-load").dataset.tone = load > 1 ? "bad" : load > 0.75 ? "warn" : "good";
-  $("runway-table").tBodies[0].replaceChildren(...analysis.runways.map((runway) => {
+  const rows = $("runway-table").tBodies[0];
+  const focused = rows.contains(document.activeElement) ? document.activeElement.textContent : null;
+  rows.replaceChildren(...analysis.runways.map((runway) => {
     const button = el("button", { type: "button", className: "runway-button", text: runway.runway });
     button.setAttribute("aria-label", `Show runway ${runway.runway}`);
+    button.setAttribute("aria-pressed", String(runway === selected));
     button.addEventListener("click", () => {
       state.runway = runway.runway;
       renderRunways();
-      [...document.querySelectorAll(".runway-button")].find((b) => b.textContent === runway.runway)?.focus();
     });
     const first = el("td", {}, button);
     if (runway.best) {
@@ -223,14 +233,13 @@ function renderRunways() {
       cross.append(meter(runway.max_crosswind_kt / aircraft.crosswind_limit_kt, `wind${over ? " over" : ""}`));
     }
     if (over) cross.dataset.tone = "bad";
-    const row = el("tr", {}, first,
+    return el("tr", {}, first,
       el("td", { text: head == null ? "–" : `${Math.abs(head)} kt ${head < 0 ? "tail" : "head"}` }),
       cross,
       el("td", { text: feet(runway.length_ft) }),
       el("td", { text: runway.ils ? `${runway.ils}${runway.ils_verified ? "" : "*"}` : "None listed" }));
-    row.setAttribute("aria-selected", runway === selected);
-    return row;
   }));
+  if (focused) [...rows.querySelectorAll(".runway-button")].find((button) => button.textContent === focused)?.focus({ preventScroll: true });
 }
 
 function meter(share, kind = "") {
@@ -283,7 +292,7 @@ async function loadBriefing() {
   const request = new AbortController();
   state.request = request;
   $("main").setAttribute("aria-busy", "true");
-  $("refresh").disabled = true;
+  const resume = pauseButton($("refresh"));
   try {
     const briefing = await api(`/api/weather/${icao}${sample ? "?sample=true" : ""}`, { signal: request.signal });
     const sameAirport = state.briefing?.airport.icao === briefing.airport.icao;
@@ -297,13 +306,12 @@ async function loadBriefing() {
   } catch (error) {
     if (error.name === "AbortError") return;
     const shown = state.briefing ? ` Still showing ${state.briefing.airport.icao} from the last update.` : "";
-    $("notices").replaceChildren(el("li", { text: `Could not load ${icao}: ${error.message}.${shown}` }));
-    $("notices").hidden = false;
+    showNotices([`Could not load ${icao}: ${error.message}.${shown}`]);
     if (!state.briefing) $("airport-name").textContent = "Weather unavailable";
   } finally {
     if (state.request === request) {
       $("main").setAttribute("aria-busy", "false");
-      $("refresh").disabled = false;
+      resume();
     }
   }
 }
@@ -612,12 +620,11 @@ function findAlternates() {
 /** With `background`, a failure keeps the current plan and the map does not move. A close-up chosen meanwhile is kept. */
 async function calculatePlan({ background = false } = {}) {
   const form = $("planner");
-  const button = form.querySelector("button[type=submit]");
   const request = ++state.planRequest;
   const payload = Number(form.elements.payload.value);
   if (!background) $("planner-error").hidden = true;
   if (!background && network) network.closeUp = false;
-  button.disabled = true;
+  const resume = pauseButton(form.querySelector("button[type=submit]"));
   try {
     const values = Object.fromEntries(new FormData(form));
     if (!values.departure.trim() || !values.destination.trim()) throw new Error("Enter departure and destination ICAO codes");
@@ -652,7 +659,7 @@ async function calculatePlan({ background = false } = {}) {
     $("planner-error").textContent = error.message;
     $("planner-error").hidden = false;
   } finally {
-    button.disabled = false;
+    resume();
   }
 }
 
@@ -849,7 +856,7 @@ function forgetSharedFlight() {
 
 async function exportBrief() {
   const button = $("export-brief");
-  button.disabled = true;
+  const resume = pauseButton(button);
   button.textContent = "Preparing brief";
   try {
     if (!state.plan) await calculatePlan();
@@ -870,7 +877,7 @@ async function exportBrief() {
     $("planner-error").hidden = false;
     $("planner-error").scrollIntoView({ block: "center" });
   } finally {
-    button.disabled = false;
+    resume();
     button.textContent = "Export Dispatch Brief";
   }
 }
@@ -952,10 +959,9 @@ const fetchAlternates = (request) => api("/api/route/alternates", {
 async function submitAlternates(event) {
   event.preventDefault();
   const form = $("alternates-form");
-  const button = form.querySelector("button");
   clearAlternates();
   const request = state.alternatesRequest;
-  button.disabled = true;
+  const resume = pauseButton(form.querySelector("button"));
   try {
     const { destination, limit } = Object.fromEntries(new FormData(form));
     if (!/^[a-z]{4}$/i.test(destination.trim())) throw new Error("Enter a four-letter destination ICAO code, such as VIDP");
@@ -983,7 +989,7 @@ async function submitAlternates(event) {
     $("alternates-error").textContent = error.message;
     $("alternates-error").hidden = false;
   } finally {
-    button.disabled = false;
+    resume();
   }
 }
 
@@ -1030,6 +1036,7 @@ function showView(name) {
       continue;
     }
     link.setAttribute("aria-current", "page");
+    document.title = `${link.textContent} | AeroBrief`;
     nav.scrollLeft = link.offsetLeft - 60;
   }
   // Neither the map nor the charts can measure themselves while hidden.
@@ -1082,8 +1089,7 @@ async function start() {
     Object.assign(state, { airports: dataset.airports, aircraft });
   } catch (error) {
     $("airport-name").textContent = "AeroBrief could not start";
-    $("notices").replaceChildren(el("li", { text: `${error.message}. Check that the server is running, then reload.` }));
-    $("notices").hidden = false;
+    showNotices([`${error.message}. Check that the server is running, then reload.`]);
     return;
   }
   $("airport-select").replaceChildren(...state.airports.map((a) => el("option", { value: a.icao, text: `${a.icao} ${a.city}` })));

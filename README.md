@@ -34,6 +34,7 @@ AeroBrief brings those answers together, shows how each was reached, and exports
 - **Alternate finder:** airports within 250 NM ranked by distance and the weather forecast for when the flight would get there.
 - **Indian time beside UTC:** on every page. The PDF brief and coded reports stay in UTC.
 - **Tap to explain:** words with a dotted underline, such as QNH, ILS, IFR and crosswind, open a short plain-language meaning by click, touch or keyboard.
+- **Keyboard and screen readers:** the keyboard focus stays in place while weather reloads, each page has its own title, and weather warnings are read aloud.
 - **Share a flight:** a link that opens the same route, aircraft, cruise altitude, payload and chosen alternate, leaving now with current weather. It holds no personal data, and a link with any mistake in it is refused whole.
 - **Practice decisions:** seven fixed-weather scenarios on fog, crosswind, storms, low cloud and choosing an alternate, marked by the same rules as the go/no-go check.
 - **Forecast charts:** 24 hours of visibility and wind, shaded below IFR and CAT I minima.

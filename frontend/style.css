@@ -309,7 +309,7 @@ td small { display: block; color: var(--muted); font-weight: 400; }
 #runway-table td { white-space: nowrap; vertical-align: middle; }
 .runway-button { min-width: 56px; min-height: 34px; padding: 4px 10px 1px; border: 0; border-radius: 10px; background: var(--well); box-shadow: var(--well-edge); color: var(--ink); font-size: 1rem; font-weight: 600; cursor: pointer; }
 .runway-button:hover { background: var(--raised); }
-[aria-selected="true"] .runway-button { background: var(--ink); color: var(--base); }
+.runway-button[aria-pressed="true"] { background: var(--ink); color: var(--base); }
 .runway-button + .pill { margin-left: 10px; }
 .alternates { grid-template-columns: minmax(0, 1fr) 330px; }
 .finder .panel-head { align-items: end; }
