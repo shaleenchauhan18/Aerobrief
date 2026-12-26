@@ -6,6 +6,10 @@ Live flight dispatch, METAR/TAF decoding and approach minima for 16 Indian airpo
 
 **Live demo:** [aerobrief-zh3d.onrender.com](https://aerobrief-zh3d.onrender.com). It runs on Render's free plan, so the first visit after a quiet spell can take a minute while the server wakes up.
 
+![Animated tour: the go/no-go result, the meaning of QNH, forecast charts, the route map zoomed to a runway, ranked alternates and a practice decision](docs/screenshots/demo.gif)
+
+The tour above uses sample weather, not current conditions.
+
 ![Overview with the go/no-go result, Delhi weather and forecast visibility](docs/screenshots/dashboard.png)
 
 ## The problem
@@ -31,7 +35,7 @@ AeroBrief brings those answers together, shows how each was reached, and exports
 - **Indian time beside UTC:** on every page. The PDF brief and coded reports stay in UTC.
 - **Tap to explain:** words with a dotted underline, such as QNH, ILS, IFR and crosswind, open a short plain-language meaning by click, touch or keyboard.
 - **Share a flight:** a link that opens the same route, aircraft, cruise altitude, payload and chosen alternate, leaving now with current weather. It holds no personal data, and a link with any mistake in it is refused whole.
-- **Practice decisions:** five fixed-weather scenarios, marked by the same rules as the go/no-go check.
+- **Practice decisions:** seven fixed-weather scenarios on fog, crosswind, storms, low cloud and choosing an alternate, marked by the same rules as the go/no-go check.
 - **Forecast charts:** 24 hours of visibility and wind, shaded below IFR and CAT I minima.
 - **Calculators:** top of descent, true airspeed and wind correction angle.
 - **Dispatch brief:** printable PDF with the route, weather, runway wind, fuel and risk alerts.

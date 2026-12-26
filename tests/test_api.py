@@ -405,6 +405,13 @@ def test_scenarios_decode_fully_at_their_own_time(client, upstream):
             assert station["metar"]["observed_at"] == scenario["time"]
 
 
+def test_the_page_and_readme_give_the_right_number_of_scenarios():
+    root = Path(__file__).resolve().parents[1]
+    number = {5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine"}[len(main.SCENARIOS)]
+    assert f"{number.capitalize()} made-up flights" in (root / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert f"{number} fixed-weather scenarios" in (root / "README.md").read_text(encoding="utf-8")
+
+
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node to run the page's marking rules")
 def test_scenario_answers_match_the_go_no_go_rules(client):
     """Changing a threshold must not leave a scenario teaching the wrong answer."""

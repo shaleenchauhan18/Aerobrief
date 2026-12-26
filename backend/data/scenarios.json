@@ -75,5 +75,37 @@
     "choices": [{"alternate": "VIJP"}, {"alternate": "VILK"}, {"alternate": "VIAR"}],
     "answer": 1,
     "lesson": "Judge an alternate by the weather when you would get there, not the weather now. Jaipur is closest and looks best at the moment, but fog is forecast to form there before you could arrive. Lucknow is farther away and stays usable."
+  },
+  {
+    "id": "low-cloud",
+    "title": "Clear below, cloud above",
+    "story": "It is a wet June morning at the start of the monsoon. Your A320 is ready in Bengaluru, bound for Kochi. People on the ground in Kochi can see for 5 km, but the cloud is hanging just above the runway.",
+    "aircraft": "A320", "time": "2026-06-15T03:00:00Z",
+    "departure": "VOBL", "destination": "VOCI", "alternate": "VOTV",
+    "reports": {
+      "VOBL": {"metar": "METAR VOBL 150300Z 26010KT 7000 SCT025 24/19 Q1012 NOSIG", "taf": "TAF VOBL 150200Z 1503/1515 26010KT 7000 SCT025"},
+      "VOCI": {"metar": "METAR VOCI 150300Z 26008KT 5000 -RA OVC001 25/24 Q1008 NOSIG", "taf": "TAF VOCI 150200Z 1503/1515 26008KT 5000 -RA OVC001 BECMG 1503/1505 6000 BKN012"},
+      "VOTV": {"metar": "METAR VOTV 150300Z 30008KT 6000 SCT020 27/23 Q1009 NOSIG", "taf": "TAF VOTV 150200Z 1503/1515 30008KT 6000 SCT020"}
+    },
+    "choices": [{"delay_hours": 0}, {"delay_hours": 3}, {"delay_hours": 6}],
+    "answer": 1,
+    "lesson": "Visibility is only half of the picture. Pilots must also come out of the cloud high enough to see the runway, and cloud at 100 ft is too low for the CAT I landing system at Kochi. Three hours later the cloud is forecast to have lifted, so there is no need to wait for six."
+  },
+  {
+    "id": "alternate-no-ils",
+    "title": "The nearest backup",
+    "story": "It is a rainy July afternoon. Your Boeing 737 is about to leave Bengaluru for Mumbai, where showers come and go. You need a backup airport in case Mumbai closes. Pune is by far the nearest.",
+    "aircraft": "B738", "time": "2026-07-08T09:00:00Z",
+    "departure": "VOBL", "destination": "VABB", "alternate": "VOGO",
+    "reports": {
+      "VOBL": {"metar": "METAR VOBL 080900Z 27012KT 8000 SCT025 27/19 Q1010 NOSIG", "taf": "TAF VOBL 080800Z 0809/0821 27012KT 8000 SCT025"},
+      "VABB": {"metar": "METAR VABB 080900Z 26012KT 3000 RA BKN012 27/25 Q1003 NOSIG", "taf": "TAF VABB 080800Z 0809/0821 26012KT 3000 RA BKN012"},
+      "VAPO": {"metar": "METAR VAPO 080900Z 27010KT 2800 RA BKN009 23/22 Q1006 NOSIG", "taf": "TAF VAPO 080800Z 0809/0821 27010KT 2800 RA BKN009"},
+      "VAAH": {"metar": "METAR VAAH 080900Z 23010KT 5000 SCT025 31/26 Q1001 NOSIG", "taf": "TAF VAAH 080800Z 0809/0821 23010KT 5000 SCT025 TEMPO 0810/0814 1000 TSRA BKN015CB"},
+      "VOGO": {"metar": "METAR VOGO 080900Z 25012KT 2500 RA BKN007 26/25 Q1006 NOSIG", "taf": "TAF VOGO 080800Z 0809/0821 25012KT 2500 RA BKN007"}
+    },
+    "choices": [{"alternate": "VAPO"}, {"alternate": "VAAH"}, {"alternate": "VOGO"}],
+    "answer": 2,
+    "lesson": "How good the weather must be depends on what the airport offers. Pune is nearer and its cloud is a little higher, but it has no ILS listed to guide you down, so it needs better weather than Goa, which has one. Ahmedabad looks best now, but thunderstorms are forecast around the time you would arrive."
   }
 ]
