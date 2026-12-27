@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
@@ -484,3 +485,10 @@ def test_cache_expiry_and_single_flight():
     for key in "abc":
         cache.set(key, 1, 10)
     assert cache.get("a") is None and cache.get("c") == 1
+
+
+def test_github_uses_the_python_version_of_render():
+    root = Path(__file__).parents[1]
+    render = re.search(r"key: PYTHON_VERSION\s+value: (\S+)", (root / "render.yaml").read_text("utf-8"))
+    workflow = re.search(r'python-version: "(.+)"', (root / ".github/workflows/tests.yml").read_text("utf-8"))
+    assert workflow[1] == render[1]

@@ -194,6 +194,10 @@ node --test
 
 The JavaScript tests need Node.js 22.7 or later.
 
+[![Test results on GitHub](https://github.com/shaleenchauhan18/Aerobrief/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/shaleenchauhan18/Aerobrief/actions/workflows/tests.yml)
+
+GitHub runs both sets of tests on every push and pull request, with the Python version that Render uses. See [`tests.yml`](.github/workflows/tests.yml).
+
 ## Deploy to Render
 
 [`render.yaml`](render.yaml) describes a free web service with a health check at `/api/health`.
@@ -208,7 +212,7 @@ Render's free services sleep when idle, so the first visit after a quiet spell i
 | Setting | Default | Purpose |
 |---|---|---|
 | `ALLOWED_ORIGINS` | empty | Comma-separated origins allowed to call the API from another website. The bundled frontend doesn't need it. |
-| `PYTHON_VERSION` | `3.14.6` | Python version used by Render |
+| `PYTHON_VERSION` | `3.14.6` | Python version used by Render. Change it in `tests.yml` too |
 
 Each weather request has 4 seconds to connect and 5 seconds per read, is tried twice, and has 12 seconds overall before the last real report or sample data is used. The browser gives up on the server after 30 seconds.
 
