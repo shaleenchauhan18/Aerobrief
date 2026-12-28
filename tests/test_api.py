@@ -23,6 +23,8 @@ class Upstream:
         self.calls = 0
         self.earlier = httpx.Response(204)
         self.earlier_calls = 0
+        self.history = httpx.Response(204)
+        self.history_calls = 0
         self.metar = httpx.Response(200, text=METAR)
         self.taf = httpx.Response(200, text=TAF)
 
@@ -32,6 +34,11 @@ class Upstream:
             if isinstance(self.earlier, Exception):
                 raise self.earlier
             return httpx.Response(self.earlier.status_code, text=self.earlier.text)
+        if "hours" in request.url.params:
+            self.history_calls += 1
+            if isinstance(self.history, Exception):
+                raise self.history
+            return httpx.Response(self.history.status_code, text=self.history.text)
         self.calls += 1
         reply = self.metar if request.url.path.endswith("metar") else self.taf
         if isinstance(reply, Exception):
@@ -48,6 +55,7 @@ def upstream():
 def client(upstream):
     main.cache.clear()
     main.last_reports.clear()
+    main.last_history.clear()
     with TestClient(main.app) as test_client:
         main.app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
         yield test_client
@@ -85,6 +93,67 @@ def test_taf_failure_keeps_live_metar(client, upstream):
     upstream.taf = httpx.ReadTimeout("slow")
     body = client.get("/api/weather/VIDP").json()
     assert body["source"] == "live" and body["metar"] and body["taf"] is None
+
+
+def past_metar(hours_ago, body="16006KT 2300 HZ Q1016", station="VIDP"):
+    """A report `hours_ago` full hours before the current one."""
+    time = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=hours_ago)
+    return f"METAR {station} {time:%d%H%M}Z {body}\n"
+
+
+def history(client):
+    return client.get("/api/weather/vidp/history").json()
+
+
+def visibilities(body):
+    return [report["visibility"] and report["visibility"]["meters"] for report in body["observations"]]
+
+
+def test_history_is_oldest_first_cached_and_limited_to_twelve_hours(client, upstream):
+    upstream.history = httpx.Response(200, text="".join([
+        past_metar(0, "16006KT 3000 HZ Q1016"), past_metar(5, "16006G18KT Q1016"),
+        past_metar(5, "COR 16007G19KT 0400 FG Q1016"), past_metar(12, "00000KT 0200 FG Q1016"),
+        past_metar(13, "00000KT 0100 FG Q1016"), past_metar(2, "00000KT 9999 Q1016", "VABB"),
+    ]))
+    body = history(client)
+    assert body["source"] == "live" and body["available"] and body["delayed_since"] is None
+    assert visibilities(body) == [200, 400, 3000]
+    assert body["observations"][1]["wind"]["gust_kt"] == 19
+    assert history(client) == body and upstream.history_calls == 1
+    assert client.get("/api/weather/ZZZZ/history").status_code == 404
+
+
+def test_history_keeps_missing_values_and_hours_missing(client, upstream):
+    assert history(client)["observations"] == [] and history(client)["available"]
+    main.cache.clear()
+    upstream.history = httpx.Response(200, text=past_metar(1, "///// //// Q1016") + past_metar(6))
+    body = history(client)
+    assert visibilities(body) == [2300, None] and body["observations"][1]["wind"] is None
+
+
+@pytest.mark.parametrize("failure", [
+    httpx.ReadTimeout("slow"), httpx.Response(503), httpx.Response(200, text="<html>maintenance</html>"),
+])
+def test_history_outage_keeps_real_reports_and_never_uses_samples(client, upstream, failure):
+    upstream.history = failure
+    first = history(client)
+    assert not first["available"] and first["observations"] == [] and first["source"] == "live"
+    main.cache.clear()
+    upstream.history = httpx.Response(200, text=past_metar(1) + past_metar(2))
+    real = history(client)
+    main.cache.clear()
+    upstream.history = failure
+    delayed = history(client)
+    assert delayed["delayed_since"] and delayed["observations"] == real["observations"]
+    main.cache.clear()
+    upstream.history = httpx.Response(200, text=past_metar(2))
+    assert history(client)["observations"] == real["observations"]
+
+
+def test_history_failure_leaves_the_current_weather_alone(client, upstream):
+    upstream.history = httpx.ReadTimeout("slow")
+    body = client.get("/api/weather/VIDP").json()
+    assert body["source"] == "live" and body["metar"] and upstream.history_calls == 0
 
 
 def test_station_validation(client, upstream):

@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { dispatchAlerts } from "../frontend/brief.js";
 import { departureAdvice, departureOutlook, flightCheck } from "../frontend/check.js";
-import { buildTafTimeline, hourlyWind, visibilityBlocks } from "../frontend/charts.js";
+import { buildHistory, buildTafTimeline, historySummary, hourlyWind, visibilityBlocks } from "../frontend/charts.js";
 import { notePlace, TERMS } from "../frontend/glossary.js";
 import { runwayArea } from "../frontend/map.js";
 import { flightLink, readFlightLink } from "../frontend/share.js";
@@ -83,6 +83,38 @@ test("visibility blocks take the worst value and cover short forecasts", () => {
   assert.equal(long[1].from, ms(9));
   const short = buildTafTimeline(taf([group("BASE", 6, 11, wind(5))], 6, 11), ms(6));
   assert.deepEqual(visibilityBlocks(short).map((block) => block.meters), [null, null, null, null, null]);
+});
+
+const past = (hour, meters, speed_kt = null, gust_kt = null) => ({
+  observed_at: at(hour), visibility: meters == null ? null : { meters }, wind: speed_kt == null ? null : { speed_kt, gust_kt },
+});
+const pastDay = (...observations) => ({ from: at(0), to: at(12), observations });
+
+test("past reports keep their gaps: the line breaks and hours without a report have no bar", () => {
+  const { start, end, visibility: line, hours, gaps } = buildHistory(pastDay(
+    past(0, 800, 5), past(1, 12000, 8, 20), past(4, null, 6), past(5, 3000),
+  ));
+  assert.deepEqual([start, end, hours.length, gaps], [ms(0), ms(13), 13, true]);
+  assert.deepEqual(line.map(({ y }) => y), [800, 10000, null, null, 3000]);
+  assert.deepEqual([0, 1, 2, 4, 5].map((hour) => [hours[hour].speed, hours[hour].peak]), [[5, 5], [8, 20], [null, null], [6, 6], [null, null]]);
+  const full = pastDay(...Array.from({ length: 13 }, (_, hour) => past(hour, 5000, 4)));
+  assert.equal(buildHistory(full).gaps, false);
+  assert.equal(buildHistory(pastDay()).gaps, true);
+  const late = { ...past(1, 4000), observed_at: new Date(ms(1) + 1.8e6).toISOString() };
+  const missed = buildHistory({ ...pastDay(past(0, 5000), late), to: at(2) });
+  assert.deepEqual([missed.gaps, missed.visibility.map(({ y }) => y)], [true, [5000, null, 4000]]);
+});
+
+test("the past is summed up in plain words, without inventing missing values", () => {
+  const says = (...reports) => historySummary(pastDay(...reports));
+  assert.equal(says(past(0, 800, 5), past(1, 600, 8, 20), past(2, 2800, 6)),
+    `Visibility rose from 800 m to 2,800 m. The lowest was 600 m at ${bothTimes(at(1))}. The strongest wind, including gusts, was 20 kt.`);
+  assert.match(says(past(0, 5000), past(1, 900)), /^Visibility fell from 5,000 m to 900 m\. The lowest was 900 m/);
+  assert.equal(says(past(0, 5000), past(1, 5000)), "Visibility stayed at 5,000 m.");
+  assert.match(says(past(0, 5000), past(1, 900), past(2, 5000)), /is back at 5,000 m\. The lowest was 900 m/);
+  assert.match(says(past(3, 700)), /^Visibility was 700 m in the only report/);
+  assert.equal(says(past(3, null)), "No visibility was reported.");
+  assert.match(says(), /^No report was received/);
 });
 
 test("FM replaces conditions at once, and thresholds are exclusive", () => {

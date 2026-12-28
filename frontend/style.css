@@ -200,6 +200,8 @@ button.stop:focus-visible { outline-offset: -2px; }
 .coded summary:hover { color: var(--ink); }
 .coded .footnote { margin-top: 6px; }
 .coded .raw { margin-top: 8px; }
+.coded .scroll { margin-top: 14px; }
+#history-table td + td { white-space: nowrap; }
 .raw { padding: 14px 16px; border: 1px solid var(--rule); border-radius: var(--soft); background: var(--inset); font: .8125rem/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); gap: 22px 28px; }
 .facts dt { color: var(--muted); font-size: .9375rem; }
@@ -326,7 +328,7 @@ td small { display: block; color: var(--muted); font-weight: 400; }
 
 /* Forecast */
 .trend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 44px; }
-.trend > :is(.panel-head, .footnote) { grid-column: 1 / -1; }
+.trend > :is(.panel-head, .footnote, .lead, .coded) { grid-column: 1 / -1; }
 .chart { position: relative; height: 300px; min-width: 0; }
 .minima { display: flex; flex-wrap: wrap; gap: 4px 20px; color: var(--muted); font-size: .9375rem; }
 .minima li { display: flex; align-items: center; gap: 9px; }

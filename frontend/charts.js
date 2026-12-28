@@ -1,4 +1,4 @@
-import { bothDayTimes, bothRange, indiaTime } from "./format.js";
+import { bothDayTimes, bothRange, bothTimes, indiaTime, visibilityText } from "./format.js";
 
 const charts = {};
 const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -116,6 +116,55 @@ export function visibilityBlocks({ start, end, points }) {
     blocks.push({ from, meters: lowest(...inside.flatMap(({ prevailing, temporary }) => [prevailing.visibility, temporary?.visibility])) });
   }
   return blocks;
+}
+
+/** A longer time than this between two reports is shown as a gap. Airports report every 30 or 60 minutes. */
+const REPORT_GAP = 1.25 * HOUR;
+
+/** Past reports as chart data. Missing reports and values stay missing: the line breaks and the hour has no bar. */
+export function buildHistory(history) {
+  const start = Date.parse(history.from);
+  const end = (Math.floor(Date.parse(history.to) / HOUR) + 1) * HOUR;
+  const reports = history.observations.map(({ observed_at, wind, visibility }) => ({ time: Date.parse(observed_at), wind, visibility }));
+  const visibility = [];
+  let gaps = !reports.length || reports[0].time - start > REPORT_GAP || Date.parse(history.to) - reports.at(-1).time > REPORT_GAP;
+  reports.forEach((report, index) => {
+    const before = reports[index - 1]?.time;
+    if (report.time - before > REPORT_GAP) {
+      visibility.push({ x: (before + report.time) / 2, y: null });
+      gaps = true;
+    }
+    visibility.push({ x: report.time, y: report.visibility ? Math.min(report.visibility.meters, 10000) : null });
+  });
+  const hours = [];
+  for (let from = start; from < end; from += HOUR) {
+    const winds = reports.filter(({ time }) => time >= from && time < from + HOUR).map(({ wind }) => wind);
+    const speed = highest(...winds.map((wind) => wind?.speed_kt));
+    hours.push({ from, to: from + HOUR, speed, peak: highest(speed, ...winds.map((wind) => wind?.gust_kt)) });
+  }
+  return { start, end, visibility, hours, gaps };
+}
+
+/** What changed, in plain words. */
+export function historySummary({ observations }) {
+  if (!observations.length) return "No report was received from this airport in the last 12 hours.";
+  const seen = observations.filter(({ visibility }) => visibility);
+  const metres = ({ visibility }) => Math.min(visibility.meters, 10000);
+  const parts = [];
+  if (seen.length === 1) parts.push(`Visibility was ${visibilityText(seen[0].visibility)} in the only report, at ${bothTimes(seen[0].observed_at)}.`);
+  else if (seen.length) {
+    const [first, last] = [seen[0], seen.at(-1)];
+    const low = seen.reduce((worst, report) => (metres(report) < metres(worst) ? report : worst));
+    const steady = seen.every((report) => metres(report) === metres(first));
+    const change = metres(last) - metres(first);
+    parts.push(steady ? `Visibility stayed at ${visibilityText(first.visibility)}.`
+      : change ? `Visibility ${change > 0 ? "rose" : "fell"} from ${visibilityText(first.visibility)} to ${visibilityText(last.visibility)}.`
+        : `Visibility changed, but is back at ${visibilityText(last.visibility)}.`);
+    if (!steady) parts.push(`The lowest was ${visibilityText(low.visibility)} at ${bothTimes(low.observed_at)}.`);
+  } else parts.push("No visibility was reported.");
+  const peak = highest(...observations.flatMap(({ wind }) => [wind?.speed_kt, wind?.gust_kt]));
+  if (peak != null) parts.push(`The strongest wind, including gusts, was ${peak} kt.`);
+  return parts.join(" ");
 }
 
 function draw(id, config) {
@@ -247,8 +296,6 @@ export function drawTafCharts(timeline) {
   const points = timeline?.points ?? [];
   const has = (pick) => points.some((point) => pick(point) != null);
   const first = token("--series-1");
-  const windColor = token("--series-2");
-  const peakColor = token("--series-3");
 
   const visibility = (p) => p.prevailing.visibility;
   const temporaryVisibility = (p) => p.temporary?.visibility;
@@ -264,13 +311,28 @@ export function drawTafCharts(timeline) {
     plugins: [minimaBands(timeline.periods), minimaLines],
   } : null);
 
-  const hours = timeline ? hourlyWind(timeline) : [];
+  drawWind("taf-wind-chart", "Wind by hour (kt)", timeline, timeline ? hourlyWind(timeline) : [], "Peak, with gusts and temporary changes", timeline?.periods);
+}
+
+/** `history` comes from buildHistory, or is null to clear the charts. */
+export function drawHistoryCharts(history) {
+  const seen = history?.visibility.some(({ y }) => y != null);
+  draw("history-visibility-chart", seen ? {
+    type: "line",
+    data: { datasets: [{ ...line("Visibility", history.visibility, token("--series-1")), stepped: false, pointRadius: 2.5 }] },
+    options: trendOptions("Reported visibility (m), capped at 10,000", "m", history, { max: 10000 }),
+    plugins: [minimaLines],
+  } : null);
+  drawWind("history-wind-chart", "Strongest reported wind by hour (kt)", history, history?.hours ?? [], "Gusts", []);
+}
+
+function drawWind(id, title, span, hours, peakLabel, periods) {
   const hasWind = hours.some((hour) => hour.peak != null);
   const bars = (label, pick, color, order) => ({
     label, order, grouped: false, data: hours.map((hour) => ({ x: hour.from + HOUR / 2, y: pick(hour) })),
     backgroundColor: color, borderRadius: 0, borderSkipped: false, barPercentage: 0.8, categoryPercentage: 1, pointStyle: "rectRounded",
   });
-  const options = hasWind && trendOptions("Wind by hour (kt)", "kt", timeline, { suggestedMax: 20 });
+  const options = hasWind && trendOptions(title, "kt", span, { suggestedMax: 20 });
   if (options) {
     options.plugins.legend.labels = { ...options.plugins.legend.labels, pointStyle: "rectRounded", pointStyleWidth: 10 };
     options.plugins.tooltip.callbacks.title = ([item]) => {
@@ -278,17 +340,17 @@ export function drawTafCharts(timeline) {
       return hour && bothRange(hour.from, hour.to);
     };
   }
-  draw("taf-wind-chart", hasWind ? {
+  draw(id, hasWind ? {
     type: "bar",
     data: {
       datasets: [
-        bars("Wind", (hour) => hour.speed, windColor, 1),
+        bars("Wind", (hour) => hour.speed, token("--series-2"), 1),
         ...(hours.some((hour) => hour.peak > hour.speed)
-          ? [bars("Peak, with gusts and temporary changes", (hour) => hour.peak, peakColor, 2)] : []),
+          ? [bars(peakLabel, (hour) => hour.peak, token("--series-3"), 2)] : []),
       ],
     },
     options,
-    plugins: [minimaBands(timeline.periods)],
+    plugins: [minimaBands(periods)],
   } : null);
 }
 

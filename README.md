@@ -38,6 +38,7 @@ AeroBrief brings those answers together, shows how each was reached, and exports
 - **Share a flight:** a link that opens the same route, aircraft, cruise altitude, payload and chosen alternate, leaving now with current weather. It holds no personal data, and a link with any mistake in it is refused whole.
 - **Practice decisions:** seven fixed-weather scenarios on fog, crosswind, storms, low cloud and choosing an alternate, marked by the same rules as the go/no-go check.
 - **Forecast charts:** 24 hours of visibility and wind, shaded below IFR and CAT I minima.
+- **Last 12 hours:** the visibility and wind the airport really reported, on the same scales as the forecast. Missing reports stay as gaps, and sample weather has no past.
 - **Calculators:** top of descent, true airspeed and wind correction angle.
 - **Dispatch brief:** printable PDF with the route, weather, runway wind, fuel and risk alerts.
 
@@ -91,6 +92,7 @@ The backend keeps weather for five minutes, and simultaneous requests for the sa
 | Method and path | Purpose |
 |---|---|
 | `GET /api/weather/{icao}` | Raw and decoded weather, runway winds and risks |
+| `GET /api/weather/{icao}/history` | Wind and visibility reported over the last 12 hours. Live only; `available` is false if the service has never answered |
 | `GET /api/overview` | Current conditions at every airport |
 | `POST /api/flight-plan` | Distance, time, fuel and weights |
 | `POST /api/route/alternates` | Ranked alternates near a destination |

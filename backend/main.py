@@ -37,6 +37,9 @@ cache = TTLCache()
 last_reports: dict[tuple[str, str], tuple[str | None, datetime]] = {}
 OLDEST_USABLE_METAR = timedelta(hours=3)
 LATEST_DEPARTURE = timedelta(hours=48)
+HISTORY_HOURS = 12
+# Past reports received for each station, by observation time, and when the service last answered.
+last_history: dict[str, tuple[dict[datetime, DecodedMetar], datetime]] = {}
 
 DATASET = json.loads((ROOT / "data" / "airports.json").read_text(encoding="utf-8"))
 SAMPLES = json.loads((ROOT / "data" / "samples.json").read_text(encoding="utf-8"))
@@ -149,6 +152,23 @@ async def request_with_retry(url: str, params: dict) -> httpx.Response:
                 return response
 
 
+async def ask_service(product: Literal["metar", "taf"], params: dict) -> str:
+    """The service's raw text, or an empty string if it has no report."""
+    try:
+        async with asyncio.timeout(UPSTREAM_DEADLINE_SECONDS):
+            response = await request_with_retry(f"{API_BASE}/{product}", params)
+        response.raise_for_status()
+    except (httpx.HTTPError, TimeoutError) as error:
+        raise UpstreamError(f"{product} request failed: {type(error).__name__}") from error
+    return "" if response.status_code == 204 else response.text.strip()
+
+
+def split_reports(product: Literal["metar", "taf"], text: str) -> list[str]:
+    pattern = r"^(?:METAR|SPECI)\s" if product == "metar" else r"^TAF\s"
+    blocks = (" ".join(block.split()) for block in re.split(rf"(?m)(?={pattern})", text))
+    return [block for block in blocks if re.match(pattern, block)]
+
+
 async def fetch_reports(
     product: Literal["metar", "taf"], stations: list[str], at: datetime | None = None
 ) -> dict[str, str]:
@@ -156,23 +176,16 @@ async def fetch_reports(
     params = {"ids": ",".join(stations), "format": "raw"}
     if at:
         params["date"] = f"{at:%Y-%m-%dT%H:%M:%SZ}"
-    try:
-        async with asyncio.timeout(UPSTREAM_DEADLINE_SECONDS):
-            response = await request_with_retry(f"{API_BASE}/{product}", params)
-        response.raise_for_status()
-    except (httpx.HTTPError, TimeoutError) as error:
-        raise UpstreamError(f"{product} request failed: {type(error).__name__}") from error
-    if response.status_code == 204 or not response.text.strip():
+    answer = await ask_service(product, params)
+    if not answer:
         if at is None:
             remember(product, stations, {})
         return {}
 
-    pattern = r"^(?:METAR|SPECI)\s" if product == "metar" else r"^TAF\s"
     reports: dict[str, str] = {}
-    for block in re.split(rf"(?m)(?={pattern})", response.text):
-        text = " ".join(block.split())
+    for text in split_reports(product, answer):
         station = next((s for s in stations if re.search(rf"\b{s}\b", text[:24])), None)
-        if station and re.match(pattern, text):
+        if station:
             reports.setdefault(station, text)
     if not reports:
         raise UpstreamError(f"{product} response was not recognised")
@@ -321,6 +334,50 @@ async def load_weather(airport: dict) -> tuple[dict, float]:
         airport, metars.get(icao), raw_taf, "live", notices, delayed_since,
         decode_forecasts({icao: longer_taf}).get(icao) if longer_taf else None,
     ), ttl
+
+
+async def fetch_history(icao: str) -> dict[datetime, DecodedMetar]:
+    """One station's METARs since the start of the first hour shown, keyed by observation time."""
+    answer = await ask_service("metar", {"ids": icao, "format": "raw", "hours": HISTORY_HOURS + 1})
+    reports = [text for text in split_reports("metar", answer) if re.search(rf"\b{icao}\b", text[:24])]
+    if answer and not reports:
+        raise UpstreamError("past metar response was not recognised")
+    found: dict[datetime, DecodedMetar] = {}
+    for raw in reports:
+        try:
+            metar = decode_metar(raw)
+        except ValueError:
+            logger.exception("Could not decode past METAR %r", raw)
+            continue
+        # A correction replaces the report it corrects.
+        if metar.observed_at and (metar.observed_at not in found or re.search(r"\bCOR\b", raw)):
+            found[metar.observed_at] = metar
+    return found
+
+
+async def load_history(airport: dict) -> tuple[dict, float]:
+    """Real reports only: a missing hour stays missing, and an outage leaves those already received."""
+    icao = airport["icao"]
+    now = datetime.now(timezone.utc)
+    start = now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=HISTORY_HOURS)
+    known, answered_at = last_history.get(icao, ({}, None))
+    delayed_since, ttl = None, LIVE_TTL
+    try:
+        # The service sometimes leaves out reports it gave before, so keep those.
+        known, answered_at = {**known, **await fetch_history(icao)}, now
+    except UpstreamError as error:
+        logger.warning("%s history: %s", icao, error)
+        delayed_since, ttl = answered_at, FALLBACK_TTL
+    known = {time: metar for time, metar in sorted(known.items()) if time >= start}
+    if answered_at:
+        last_history[icao] = known, answered_at
+    return {
+        "icao": icao, "source": "live", "available": answered_at is not None, "delayed_since": delayed_since,
+        "from": start, "to": now,
+        "observations": [
+            {"observed_at": time, "wind": metar.wind, "visibility": metar.visibility} for time, metar in known.items()
+        ],
+    }, ttl
 
 
 async def load_network() -> tuple[dict, float]:
@@ -492,6 +549,15 @@ async def weather(
         f"weather:{airport['icao']}", lambda: load_weather(airport)
     )
     return {**briefing, "cached": cached}
+
+
+@app.get("/api/weather/{icao}/history", tags=["weather"], summary="Wind and visibility over the last 12 hours")
+async def weather_history(
+    icao: Annotated[str, Path(pattern=r"^[A-Za-z]{4}$", examples=["VIDP"])],
+) -> dict:
+    airport = find_airport(icao)
+    history, _ = await cache.get_or_load(f"history:{airport['icao']}", lambda: load_history(airport))
+    return history
 
 
 async def find_alternates(

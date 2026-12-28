@@ -120,6 +120,19 @@
           <div class="chart" id="taf-wind-chart-box"><canvas id="taf-wind-chart" role="img" aria-label="Forecast wind speed by hour, with peaks from gusts and temporary changes; values are in the table below"></canvas></div>
           <p class="footnote">Shading includes temporary conditions, and the worse value while a change is under way.</p>
         </div>
+        <div class="panel trend">
+          <div class="panel-head"><h2>Last 12 hours</h2><p class="note">What the airport really reported, to compare with the forecast</p></div>
+          <p id="history-summary" class="lead"></p>
+          <div class="chart" id="history-visibility-chart-box" hidden><canvas id="history-visibility-chart" role="img" aria-label="Reported visibility over the last 12 hours; values are in the table of past reports"></canvas></div>
+          <div class="chart" id="history-wind-chart-box" hidden><canvas id="history-wind-chart" role="img" aria-label="Reported wind speed over the last 12 hours, with gusts; values are in the table of past reports"></canvas></div>
+          <p id="history-gaps" class="footnote" hidden>A gap means that no report was received for that time.</p>
+          <details id="history-reports" class="coded" hidden><summary>Show the past reports</summary>
+            <div class="scroll"><table id="history-table">
+              <thead><tr><th scope="col">Time</th><th scope="col">Wind</th><th scope="col">Visibility</th></tr></thead>
+              <tbody></tbody>
+            </table></div>
+          </details>
+        </div>
         <div class="panel">
           <div class="panel-head"><h2>Forecast periods</h2></div>
           <div class="scroll"><table id="taf-table">

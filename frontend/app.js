@@ -1,5 +1,5 @@
 import { dispatchAlerts, renderBrief } from "./brief.js";
-import { buildTafTimeline, drawTafCharts, FUEL_LABELS, visibilityBlocks } from "./charts.js";
+import { buildHistory, buildTafTimeline, drawHistoryCharts, drawTafCharts, FUEL_LABELS, historySummary, visibilityBlocks } from "./charts.js";
 import { departureAdvice, departureOutlook, flightCheck } from "./check.js";
 import { initPractice } from "./scenarios.js";
 import { initE6B } from "./e6b.js";
@@ -54,7 +54,7 @@ const FUEL_TONE = { trip: "good", contingency: "unknown", alternate: "info", fin
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  airports: [], aircraft: [], briefing: null, runway: null, plan: null, timeline: null, stations: {}, request: null, alternatesRequest: 0, checkRequest: 0, planRequest: 0,
+  airports: [], aircraft: [], briefing: null, runway: null, plan: null, timeline: null, history: null, stations: {}, request: null, alternatesRequest: 0, checkRequest: 0, historyRequest: 0, planRequest: 0,
 };
 const rose = new WindRose($("windrose"));
 let network = null;
@@ -191,6 +191,40 @@ function renderTrend(taf) {
   $("taf-minima").replaceChildren(...items);
 }
 
+/** Real reports only. Without them the panel says why, and never shows sample or another airport's data. */
+async function loadHistory({ airport, source }) {
+  const request = ++state.historyRequest;
+  if (source !== "live") {
+    showHistory(null, "Past reports are only shown with live weather. Sample weather has none.");
+    return;
+  }
+  if (state.history?.icao !== airport.icao) showHistory(null, "Loading past reports.");
+  try {
+    const history = await api(`/api/weather/${airport.icao}/history`);
+    if (request !== state.historyRequest) return;
+    if (!history.available) showHistory(null, "The past reports could not be loaded. The weather service is not responding.");
+    else showHistory(history, `${historySummary(history)}${history.delayed_since ? ` The weather service is not responding, so these are the reports received up to ${bothTimes(history.delayed_since)}.` : ""}`);
+  } catch (error) {
+    if (request === state.historyRequest) showHistory(null, `The past reports could not be loaded: ${error.message}.`);
+  }
+}
+
+function showHistory(history, text) {
+  state.history = history;
+  $("history-summary").textContent = text;
+  const reports = history?.observations ?? [];
+  $("history-reports").hidden = !reports.length;
+  $("history-table").tBodies[0].replaceChildren(...reports.toReversed().map(({ observed_at, wind, visibility }) => el("tr", {},
+    el("td", { text: bothDayTimes(observed_at) }), el("td", { text: windText(wind) }), el("td", { text: visibilityText(visibility) }))));
+  drawHistory();
+}
+
+function drawHistory() {
+  const history = state.history?.observations.length ? buildHistory(state.history) : null;
+  $("history-gaps").hidden = !history?.gaps;
+  drawHistoryCharts(history);
+}
+
 function currentAircraft() {
   return state.aircraft.find((aircraft) => aircraft.id === $("aircraft-select").value);
 }
@@ -303,6 +337,7 @@ async function loadBriefing() {
     renderBriefing();
     updateMarkers();
     renderFlight();
+    loadHistory(briefing);
   } catch (error) {
     if (error.name === "AbortError") return;
     const shown = state.briefing ? ` Still showing ${state.briefing.airport.icao} from the last update.` : "";
@@ -1017,6 +1052,7 @@ function toggleTheme() {
   showTheme();
   updateMarkers();
   if (state.briefing) drawTafCharts(state.timeline);
+  drawHistory();
   drawRoute();
 }
 
@@ -1046,7 +1082,10 @@ function showView(name) {
     if (network.route) drawRoute({ fit: true });
     else showAllAirports();
   }
-  if (current.id === "forecast") drawTafCharts(state.timeline);
+  if (current.id === "forecast") {
+    drawTafCharts(state.timeline);
+    drawHistory();
+  }
 }
 
 function openView(name) {
