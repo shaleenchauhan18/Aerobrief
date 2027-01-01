@@ -6,8 +6,8 @@
   --well: linear-gradient(170deg, rgb(255 255 255 / .13), rgb(255 255 255 / .05));
   --well-edge: inset 0 1px 1px rgb(255 255 255 / .26), inset 0 -1px 1px rgb(255 255 255 / .1), inset 0 0 0 1px rgb(255 255 255 / .05), inset 0 0 14px rgb(255 255 255 / .06);
   --base: #09090b; --raised: rgb(255 255 255 / .1); --inset: rgb(0 0 0 / .24); --pop: #1d1d21; --rule: rgb(255 255 255 / .13); --edge: rgb(255 255 255 / .26);
-  --ink: #ffffff; --muted: #b9b9c0;
-  --good: #69c490; --info: #83b4f3; --warn: #e6b04c; --bad: #f28b7d; --severe: #dd9fe4; --unknown: #b9b9c0;
+  --ink: #ffffff; --muted: #cbcbd2; --bar: rgb(20 20 23 / .66);
+  --good: #7fd0a2; --info: #9cc4f6; --warn: #ecbd66; --bad: #f8a99e; --severe: #e8b8ed; --unknown: #cbcbd2;
   --series-1: #83b4f3; --series-2: #83b4f3; --series-3: rgb(255 255 255 / .2); --fill-1: rgb(131 180 243 / .16); --grid: rgb(255 255 255 / .07);
   --band-ifr: rgb(230 176 76 / .08); --band-cat1: rgb(226 104 90 / .2);
   --map-sea: #14191e; --map-land: #353b41; --map-coast: #6b747d; --route: #ffffff;
@@ -20,7 +20,7 @@
   --well: linear-gradient(170deg, rgb(255 255 255 / .9), rgb(255 255 255 / .5));
   --well-edge: inset 0 1px 1px #fff, inset 0 0 0 1px rgb(30 36 48 / .07), 0 2px 8px rgb(40 48 60 / .06);
   --base: #e2e5e8; --raised: rgb(255 255 255 / .6); --inset: rgb(30 36 48 / .06); --pop: #ffffff; --rule: rgb(30 36 48 / .14); --edge: rgb(30 36 48 / .24);
-  --ink: #16171b; --muted: #54565f;
+  --ink: #16171b; --muted: #4c4e57; --bar: rgb(255 255 255 / .6);
   --good: #1c6e41; --info: #1b5dab; --warn: #7d5408; --bad: #b0301f; --severe: #86348e; --unknown: #59626a;
   --series-1: #1b5dab; --series-2: #1b5dab; --series-3: rgb(30 36 48 / .16); --fill-1: rgb(27 93 171 / .1); --grid: rgb(21 25 28 / .08);
   --map-sea: #dfe5ea; --map-land: #c3c9ce; --map-coast: #89929a;
@@ -82,7 +82,7 @@ button { font-family: inherit; }
 .segments span { display: block; margin-top: 6px; color: var(--muted); font-size: .875rem; }
 
 /* Header: the title row scrolls away and the page tabs stay. */
-.topbar { position: sticky; top: -64px; z-index: 1100; display: grid; grid-template-columns: auto 1fr; align-items: center; margin-top: 20px; padding: 6px var(--pad) 0; border-radius: var(--round); }
+.topbar { background-color: var(--bar); position: sticky; top: -64px; z-index: 1100; display: grid; grid-template-columns: auto 1fr; align-items: center; margin-top: 20px; padding: 6px var(--pad) 0; border-radius: var(--round); }
 .brand { display: flex; align-items: center; gap: 11px; height: 64px; font-size: 1.25rem; font-weight: 600; letter-spacing: -.01em; text-decoration: none; }
 .brand svg { width: 24px; height: 24px; fill: currentColor; transform: rotate(45deg); }
 .brand span { padding-top: 4px; }
@@ -105,7 +105,9 @@ button { font-family: inherit; }
 
 /* Pages */
 .view { display: grid; align-items: start; gap: var(--gap); }
-.view-head { grid-column: 1 / -1; display: grid; margin-inline: 6px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 2px 24px; padding: 34px 0 8px; }
+.view-head { position: relative; isolation: isolate; grid-column: 1 / -1; display: grid; margin-inline: 6px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 2px 24px; padding: 34px 0 8px; }
+/* Page titles lie on the background itself, so its lights are dimmed behind them, with no visible edge. */
+.view-head::before { content: ""; position: absolute; z-index: -1; inset: 0 -60px -34px; background: var(--base); opacity: .55; -webkit-mask-image: linear-gradient(transparent, #000 35% 70%, transparent); mask-image: linear-gradient(transparent, #000 35% 70%, transparent); }
 .view-head > :is(h1, p) { grid-column: 1; }
 .view-head p { max-width: 96ch; color: var(--muted); }
 .actions { grid-area: 1 / 2 / span 2; display: flex; flex-wrap: wrap; gap: 10px; }
@@ -282,7 +284,7 @@ option { background: var(--pop); color: var(--ink); }
 .map-land { fill: var(--map-land); fill-opacity: 1; stroke: var(--map-coast); stroke-width: 1; }
 .map-grid { fill: none; stroke: var(--ink); stroke-opacity: .06; stroke-width: 1; }
 .map-satellite { filter: brightness(.8) saturate(.75); }
-.map-code { color: #fff; font: 600 13px/1 var(--sans); text-shadow: 0 0 3px #000, 0 0 6px rgb(0 0 0 / .8); white-space: nowrap; }
+.map-code { color: #fff; font: 600 13px/1 var(--sans); text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000, 0 0 6px rgb(0 0 0 / .8); white-space: nowrap; }
 .map-plane svg { display: block; width: 30px; height: 30px; fill: var(--route); stroke: #16171b; stroke-width: 7; paint-order: stroke; }
 .leaflet-container .leaflet-tooltip { padding: 12px 16px; border: 1px solid var(--edge); border-radius: var(--soft); background: var(--pop); color: var(--ink); box-shadow: 0 6px 20px rgb(0 0 0 / .3); }
 .leaflet-tooltip::before { display: none; }
@@ -370,7 +372,7 @@ footer strong { color: var(--ink); font-weight: 500; }
 
 /* Calculators */
 .e6b { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
-.e6b > .footnote { grid-column: 1 / -1; margin: 0; }
+.e6b > .footnote { grid-column: 1 / -1; margin: 0; color: var(--ink); }
 .e6b form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(3, auto) 1fr; gap: 14px; }
 .e6b h2, .e6b output { grid-column: 1 / -1; }
 .e6b output { display: grid; align-content: start; grid-row: 4; margin-top: 8px; padding-top: 18px; border-top: 1px solid var(--rule); color: var(--muted); }
@@ -438,7 +440,7 @@ footer strong { color: var(--ink); font-weight: 500; }
   body { font-size: 10pt; font-weight: 400; }
   .panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .page { max-width: none; padding: 0; }
-  .backdrop, .topbar, .skip, .meaning-note, .map-actions, .leaflet-control-zoom, form button, #alternates-table .button { display: none !important; }
+  .backdrop, .view-head::before, .topbar, .skip, .meaning-note, .map-actions, .leaflet-control-zoom, form button, #alternates-table .button { display: none !important; }
   .chart, .brief-card, table, tr, .facts > div, .risks li, .brief-alerts li, .raw { break-inside: avoid; }
   h1, h2, h3 { break-after: avoid; }
   thead { display: table-header-group; }
