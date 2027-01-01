@@ -107,13 +107,13 @@ button { font-family: inherit; }
 .view { display: grid; align-items: start; gap: var(--gap); }
 .view-head { position: relative; isolation: isolate; grid-column: 1 / -1; display: grid; margin-inline: 6px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 2px 24px; padding: 34px 0 8px; }
 /* Page titles lie on the background itself, so its lights are dimmed behind them, with no visible edge. */
-.view-head::before { content: ""; position: absolute; z-index: -1; inset: 0 -60px -34px; background: var(--base); opacity: .55; -webkit-mask-image: linear-gradient(transparent, #000 35% 70%, transparent); mask-image: linear-gradient(transparent, #000 35% 70%, transparent); }
+.view-head::before { content: ""; position: absolute; z-index: -1; inset: -30px -60px -60px; background: var(--base); opacity: .55; mask: linear-gradient(transparent, rgb(0 0 0 / .35) 20%, #000 42% 64%, rgb(0 0 0 / .35) 82%, transparent), linear-gradient(90deg, transparent, #000 70px 50%, transparent 92%); mask-composite: intersect; }
 .view-head > :is(h1, p) { grid-column: 1; }
 .view-head p { max-width: 96ch; color: var(--muted); }
 .actions { grid-area: 1 / 2 / span 2; display: flex; flex-wrap: wrap; gap: 10px; }
 .view-head .share-note { grid-column: 1 / -1; max-width: none; margin-top: 6px; color: var(--ink); overflow-wrap: anywhere; }
 .share-note:empty { display: none; }
-.notices { margin-top: 24px; padding: 11px 18px 9px; border-radius: 20px; background: var(--amber); color: var(--on-tone); font-weight: 500; }
+.notices { position: relative; z-index: 1; margin-top: 24px; padding: 11px 18px 9px; border-radius: 20px; background: var(--amber); color: var(--on-tone); font-weight: 500; }
 main[aria-busy="true"] :is(.airport, .outlook, .weather, .forecast, .runways) > * { opacity: .55; }
 
 /* Overview */
@@ -404,6 +404,7 @@ footer strong { color: var(--ink); font-weight: 500; }
   .airport-picker { grid-column: 1 / -1; }
   .airport-picker select { width: 100%; margin: 0; }
   .view-head { grid-template-columns: minmax(0, 1fr); padding-top: 22px; }
+  .view-head::before { inset: 0 -60px -34px; mask: linear-gradient(transparent, #000 30% 70%, transparent); }
   .actions { grid-area: auto; margin-top: 12px; }
   .actions .button { flex: 1 1 auto; padding-inline: 10px; font-size: .9375rem; }
   .overview, .route { grid-template-columns: minmax(0, 1fr); }
