@@ -6,9 +6,9 @@ Live flight dispatch, METAR/TAF decoding and approach minima for 16 Indian airpo
 
 **Live demo:** [aerobrief-zh3d.onrender.com](https://aerobrief-zh3d.onrender.com). It runs on Render's free plan, so the first visit after a quiet spell can take a minute while the server wakes up.
 
-![Animated tour: the go/no-go result, the meaning of QNH, forecast charts, the route map zoomed to a runway, ranked alternates and a practice decision](docs/screenshots/demo.gif)
+![Animated tour: the go/no-go result, the meaning of QNH, forecast charts, the last 12 hours of reports, the route map zoomed to a runway, ranked alternates and a practice decision](docs/screenshots/demo.gif)
 
-The tour above uses sample weather, not current conditions.
+The tour above uses sample weather, not current conditions, except for the last 12 hours, which are real reports for Delhi from 1 January 2027.
 
 ![Overview with the go/no-go result, Delhi weather and forecast visibility](docs/screenshots/dashboard.png)
 
@@ -50,7 +50,7 @@ AeroBrief brings those answers together, shows how each was reached, and exports
 |---|---|
 | **Flight plan:** route map, weights and fuel | ![Delhi to Mumbai route over satellite imagery, with the fuel breakdown](docs/screenshots/flight-plan.png) |
 | **Weather:** decoded METAR, atmosphere and risks | ![Decoded weather for Delhi with fog and icing risk](docs/screenshots/weather.png) |
-| **Forecast:** visibility and wind from the TAF | ![Forecast charts for Delhi with IFR and CAT I limits](docs/screenshots/forecast.png) |
+| **Forecast:** visibility and wind from the TAF, beside the last 12 hours | ![Forecast charts for Delhi with IFR and CAT I limits, above charts of what was reported over the last 12 hours](docs/screenshots/forecast.png) |
 | **Runways:** compass and wind for every runway end | ![Runway compass and wind table for Delhi](docs/screenshots/runways.png) |
 | **Alternates:** ranked by distance and arrival weather | ![Ranked alternates near Mumbai](docs/screenshots/alternates.png) |
 | **Practice:** decisions with fixed weather | ![Practice scenario with three departure choices](docs/screenshots/practice.png) |
